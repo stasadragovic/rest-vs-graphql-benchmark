@@ -1,5 +1,5 @@
 import { getToken, invalidateToken } from '../auth/token-storage'
-import type { AuthResponse, User } from '../types/models'
+import type { AuthResponse, Project, User, UserRef } from '../types/models'
 import { ApiError } from './api-error'
 import type { ApiService } from './api.service'
 
@@ -15,9 +15,27 @@ interface GqlUser extends Omit<User, 'id'> {
   id: string
 }
 
+interface GqlUserRef {
+  id: string
+  name: string
+}
+
+interface GqlProject extends Omit<Project, 'id' | 'owner'> {
+  id: string
+}
+
 const toUser = (user: GqlUser): User => ({ ...user, id: Number(user.id) })
 
+const toUserRef = ({ id, name }: GqlUserRef): UserRef => ({ id: Number(id), name })
+
+const toProject = (project: GqlProject, owner: UserRef): Project => ({
+  ...project,
+  id: Number(project.id),
+  owner,
+})
+
 const USER_FIELDS = 'id name email createdAt'
+const PROJECT_FIELDS = 'id name description createdAt'
 
 async function request<T>(query: string, variables?: Record<string, unknown>): Promise<T> {
   const token = getToken()
@@ -86,5 +104,57 @@ export const graphqlApi: ApiService = {
   getCurrentUser: async () => {
     const data = await request<{ me: GqlUser }>(`query Me { me { ${USER_FIELDS} } }`)
     return toUser(data.me)
+  },
+
+  getUsers: async () => {
+    const data = await request<{ users: GqlUserRef[] }>('query Users { users { id name } }')
+    return data.users.map(toUserRef)
+  },
+
+  getProjects: async (limit) => {
+    const data = await request<{ projects: (GqlProject & { owner: GqlUserRef })[] }>(
+      `query Projects($limit: Int!) {
+        projects(limit: $limit) { ${PROJECT_FIELDS} owner { id name } }
+      }`,
+      { limit },
+    )
+    return data.projects.map((project) => toProject(project, toUserRef(project.owner)))
+  },
+
+  // Vlasnik je sam korisnik, pa se ne traži ponovo za svaki projekat
+  getUserProjects: async (userId) => {
+    const data = await request<{ user: (GqlUserRef & { ownedProjects: GqlProject[] }) | null }>(
+      `query UserProjects($id: ID!) {
+        user(id: $id) { id name ownedProjects { ${PROJECT_FIELDS} } }
+      }`,
+      { id: userId },
+    )
+    // REST za nepostojećeg korisnika vraća 404, GraphQL vraća null – poruka je ista
+    if (!data.user) throw new ApiError(`User ${userId} not found`)
+    const owner = toUserRef(data.user)
+    return data.user.ownedProjects.map((project) => toProject(project, owner))
+  },
+
+  createProject: async (input) => {
+    const data = await request<{ createProject: { id: string } }>(
+      `mutation CreateProject($input: ProjectInput!) {
+        createProject(input: $input) { id }
+      }`,
+      { input },
+    )
+    return Number(data.createProject.id)
+  },
+
+  updateProject: async (id, input) => {
+    await request(
+      `mutation UpdateProject($id: ID!, $input: ProjectInput!) {
+        updateProject(id: $id, input: $input) { id }
+      }`,
+      { id, input },
+    )
+  },
+
+  deleteProject: async (id) => {
+    await request('mutation DeleteProject($id: ID!) { deleteProject(id: $id) }', { id })
   },
 }

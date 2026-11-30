@@ -1,8 +1,10 @@
-import { createBrowserRouter, RouterProvider } from 'react-router'
+import { createBrowserRouter, Navigate, RouterProvider } from 'react-router'
 import AuthProvider from './auth/AuthProvider'
 import RequireAuth from './auth/RequireAuth'
 import Layout from './components/Layout'
+import ErrorPage from './pages/ErrorPage'
 import LoginPage from './pages/LoginPage'
+import ProjectsPage from './pages/ProjectsPage'
 import RegisterPage from './pages/RegisterPage'
 
 const router = createBrowserRouter([
@@ -10,7 +12,23 @@ const router = createBrowserRouter([
   { path: '/register', element: <RegisterPage /> },
   {
     element: <RequireAuth />,
-    children: [{ path: '/', element: <Layout /> }],
+    children: [
+      {
+        path: '/',
+        element: <Layout />,
+        children: [
+          {
+            // Greška u stranici prikazuje ErrorPage, a zaglavlje aplikacije ostaje
+            errorElement: <ErrorPage />,
+            children: [
+              { index: true, element: <Navigate to="/projects" replace /> },
+              { path: 'projects', element: <ProjectsPage /> },
+              { path: '*', element: <ErrorPage /> },
+            ],
+          },
+        ],
+      },
+    ],
   },
 ])
 

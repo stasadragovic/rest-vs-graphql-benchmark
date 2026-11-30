@@ -1,4 +1,4 @@
-import type { AuthResponse, User } from '../types/models'
+import type { AuthResponse, Project, ProjectInput, User, UserRef } from '../types/models'
 import { graphqlApi } from './graphql-api.service'
 import { restApi } from './rest-api.service'
 
@@ -6,6 +6,12 @@ export interface ApiService {
   login(email: string, password: string): Promise<AuthResponse>
   register(name: string, email: string, password: string): Promise<AuthResponse>
   getCurrentUser(): Promise<User>
+  getUsers(): Promise<UserRef[]>
+  getProjects(limit: number): Promise<Project[]>
+  getUserProjects(userId: number): Promise<Project[]>
+  createProject(input: ProjectInput): Promise<number>
+  updateProject(id: number, input: ProjectInput): Promise<void>
+  deleteProject(id: number): Promise<void>
 }
 
 export type ApiMode = 'rest' | 'graphql'
@@ -50,4 +56,10 @@ export const api: ApiService = {
   login: (email, password) => current().login(email, password),
   register: (name, email, password) => current().register(name, email, password),
   getCurrentUser: () => current().getCurrentUser(),
+  getUsers: () => current().getUsers(),
+  getProjects: (limit) => current().getProjects(limit),
+  getUserProjects: (userId) => current().getUserProjects(userId),
+  createProject: (input) => current().createProject(input),
+  updateProject: (id, input) => current().updateProject(id, input),
+  deleteProject: (id) => current().deleteProject(id),
 }

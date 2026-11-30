@@ -1,4 +1,4 @@
-import { Outlet } from 'react-router'
+import { NavLink, Outlet } from 'react-router'
 import { useAuth } from '../auth/useAuth'
 import ApiSwitch from './ApiSwitch'
 
@@ -12,6 +12,16 @@ export default function Layout() {
           <span className="text-lg font-semibold text-white">
             Task<span className="text-primary">Board</span>
           </span>
+          <nav className="flex gap-1 text-sm font-semibold">
+            <NavLink
+              to="/projects"
+              className={({ isActive }) =>
+                `rounded-md px-3 py-1.5 ${isActive ? 'bg-white/10 text-white' : 'text-muted hover:text-white'}`
+              }
+            >
+              Projects
+            </NavLink>
+          </nav>
           <div className="ml-auto flex items-center gap-4">
             <ApiSwitch />
             <span className="text-sm text-white">{user?.name}</span>
