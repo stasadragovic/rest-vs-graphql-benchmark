@@ -58,6 +58,8 @@ export default function ProjectsPage() {
   }
 
   const ownerName = users.data?.find((u) => u.id === ownerId)?.name ?? 'This user'
+  const heading =
+    ownerId === null ? 'All projects' : ownerId === user?.id ? 'My projects' : `Projects owned by ${ownerName}`
   const emptyMessage =
     ownerId === null
       ? 'No projects yet.'
@@ -67,39 +69,47 @@ export default function ProjectsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-2xl font-semibold">Projects</h1>
-        <button
-          type="button"
-          onClick={() => setEditing('new')}
-          className="rounded-md bg-primary-dark px-4 py-2 text-sm font-semibold text-white hover:bg-primary"
-        >
-          + New project
-        </button>
+      <div className="relative overflow-hidden rounded-2xl bg-charcoal-light px-6 py-6 text-white shadow-lg">
+        <div aria-hidden className="absolute -top-24 -right-24 h-64 w-64 rounded-full bg-primary/40 blur-3xl" />
+        <div aria-hidden className="absolute -bottom-32 left-1/3 h-56 w-56 rounded-full bg-sand/20 blur-3xl" />
+        <div className="relative flex flex-wrap items-end justify-between gap-4">
+          <div className="space-y-1">
+            <h1 className="text-3xl font-bold">Projects</h1>
+            <p className="text-sm text-sand">{heading}</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="flex items-center gap-2 text-sm">
+              <span className="font-semibold text-white/80">Owner</span>
+              <select
+                value={ownerParam ?? ''}
+                onChange={(e) => selectOwner(e.target.value)}
+                className="rounded-md border-0 bg-white px-3 py-2 font-medium text-black outline-none focus:ring-2 focus:ring-sand"
+              >
+                <option value="">All projects</option>
+                <option value="me">My projects</option>
+                {users.data && (
+                  <optgroup label="Users">
+                    {users.data
+                      .filter((u) => u.id !== user?.id)
+                      .map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.name}
+                        </option>
+                      ))}
+                  </optgroup>
+                )}
+              </select>
+            </label>
+            <button
+              type="button"
+              onClick={() => setEditing('new')}
+              className="rounded-md bg-primary px-4 py-2 text-sm font-bold text-white shadow hover:bg-primary-dark"
+            >
+              + New project
+            </button>
+          </div>
+        </div>
       </div>
-
-      <label className="flex items-center gap-2 text-sm">
-        <span className="font-medium">Owner</span>
-        <select
-          value={ownerParam ?? ''}
-          onChange={(e) => selectOwner(e.target.value)}
-          className="rounded-md border border-muted bg-white px-3 py-1.5 outline-none focus:border-primary focus:ring-2 focus:ring-primary/30"
-        >
-          <option value="">All projects</option>
-          <option value="me">My projects</option>
-          {users.data && (
-            <optgroup label="Users">
-              {users.data
-                .filter((u) => u.id !== user?.id)
-                .map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name}
-                  </option>
-                ))}
-            </optgroup>
-          )}
-        </select>
-      </label>
 
       {projects.error ? (
         <div className="space-y-3">
@@ -111,10 +121,12 @@ export default function ProjectsPage() {
       ) : !projects.data ? (
         <p className="text-black/60">Loading…</p>
       ) : projects.data.length === 0 ? (
-        <p className="text-black/60">{emptyMessage}</p>
+        <p className="rounded-xl border-2 border-dashed border-muted bg-white/60 py-12 text-center text-black/60">
+          {emptyMessage}
+        </p>
       ) : (
         <div className={projects.loading ? 'opacity-60 transition-opacity' : 'transition-opacity'}>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {projects.data.map((project) => (
               <ProjectCard
                 key={project.id}
@@ -131,7 +143,7 @@ export default function ProjectsPage() {
                 type="button"
                 onClick={() => setLimit((n) => n + PAGE_SIZE)}
                 disabled={projects.loading}
-                className="rounded-md border border-muted bg-white px-4 py-2 text-sm font-semibold hover:border-primary disabled:opacity-60"
+                className="rounded-md border-2 border-primary bg-white px-5 py-2 text-sm font-bold text-primary-dark shadow-sm hover:bg-primary hover:text-white disabled:opacity-60"
               >
                 {projects.loading ? 'Loading…' : 'Show more'}
               </button>

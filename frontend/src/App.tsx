@@ -2,6 +2,7 @@ import { createBrowserRouter, Navigate, RouterProvider } from 'react-router'
 import AuthProvider from './auth/AuthProvider'
 import RequireAuth from './auth/RequireAuth'
 import Layout from './components/Layout'
+import BoardPage from './pages/BoardPage'
 import ErrorPage from './pages/ErrorPage'
 import LoginPage from './pages/LoginPage'
 import ProjectsPage from './pages/ProjectsPage'
@@ -23,6 +24,7 @@ const router = createBrowserRouter([
             children: [
               { index: true, element: <Navigate to="/projects" replace /> },
               { path: 'projects', element: <ProjectsPage /> },
+              { path: 'projects/:projectId', element: <BoardPage /> },
               { path: '*', element: <ErrorPage /> },
             ],
           },

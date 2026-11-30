@@ -1,5 +1,5 @@
 import { getToken, invalidateToken } from '../auth/token-storage'
-import type { AuthResponse, Project, User, UserRef } from '../types/models'
+import type { AuthResponse, Project, TaskStatus, TaskSummary, User, UserRef } from '../types/models'
 import { ApiError } from './api-error'
 import type { ApiService } from './api.service'
 
@@ -40,7 +40,28 @@ interface ProjectDto {
   createdAt: string
 }
 
+interface TaskDto {
+  id: number
+  projectId: number
+  title: string
+  description: string | null
+  status: TaskStatus
+  priority: number
+  assigneeId: number | null
+  dueDate: string | null
+  createdAt: string
+  updatedAt: string
+}
+
 const toUserRef = ({ id, name }: User): UserRef => ({ id, name })
+
+const toTaskSummary = (task: TaskDto, users: Map<number, UserRef>): TaskSummary => ({
+  id: task.id,
+  title: task.title,
+  status: task.status,
+  priority: task.priority,
+  assignee: task.assigneeId === null ? null : users.get(task.assigneeId)!,
+})
 
 const toProject = (project: ProjectDto, owner: UserRef): Project => ({
   id: project.id,
@@ -89,4 +110,22 @@ export const restApi: ApiService = {
   },
 
   deleteProject: (id) => request<void>('DELETE', `/projects/${id}`),
+
+  // Projekat i zadaci ne zavise jedan od drugog (paralelno); korisnici zavise od oba
+  getProjectBoard: async (projectId) => {
+    const [project, tasks] = await Promise.all([
+      request<ProjectDto>('GET', `/projects/${projectId}`),
+      request<TaskDto[]>('GET', `/projects/${projectId}/tasks`),
+    ])
+    const assigneeIds = tasks.map((task) => task.assigneeId).filter((id) => id !== null)
+    const users = await getUsersByIds([project.ownerId, ...assigneeIds])
+    return {
+      project: toProject(project, users.get(project.ownerId)!),
+      tasks: tasks.map((task) => toTaskSummary(task, users)),
+    }
+  },
+
+  updateTaskStatus: async (taskId, status) => {
+    await request<TaskDto>('PATCH', `/tasks/${taskId}/status`, { status })
+  },
 }

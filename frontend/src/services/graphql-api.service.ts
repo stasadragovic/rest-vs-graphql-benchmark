@@ -1,5 +1,5 @@
 import { getToken, invalidateToken } from '../auth/token-storage'
-import type { AuthResponse, Project, User, UserRef } from '../types/models'
+import type { AuthResponse, Project, TaskSummary, User, UserRef } from '../types/models'
 import { ApiError } from './api-error'
 import type { ApiService } from './api.service'
 
@@ -24,6 +24,11 @@ interface GqlProject extends Omit<Project, 'id' | 'owner'> {
   id: string
 }
 
+interface GqlTaskSummary extends Omit<TaskSummary, 'id' | 'assignee'> {
+  id: string
+  assignee: GqlUserRef | null
+}
+
 const toUser = (user: GqlUser): User => ({ ...user, id: Number(user.id) })
 
 const toUserRef = ({ id, name }: GqlUserRef): UserRef => ({ id: Number(id), name })
@@ -32,6 +37,12 @@ const toProject = (project: GqlProject, owner: UserRef): Project => ({
   ...project,
   id: Number(project.id),
   owner,
+})
+
+const toTaskSummary = (task: GqlTaskSummary): TaskSummary => ({
+  ...task,
+  id: Number(task.id),
+  assignee: task.assignee && toUserRef(task.assignee),
 })
 
 const USER_FIELDS = 'id name email createdAt'
@@ -156,5 +167,34 @@ export const graphqlApi: ApiService = {
 
   deleteProject: async (id) => {
     await request('mutation DeleteProject($id: ID!) { deleteProject(id: $id) }', { id })
+  },
+
+  getProjectBoard: async (projectId) => {
+    const data = await request<{
+      project: (GqlProject & { owner: GqlUserRef; tasks: GqlTaskSummary[] }) | null
+    }>(
+      `query ProjectBoard($id: ID!) {
+        project(id: $id) {
+          ${PROJECT_FIELDS}
+          owner { id name }
+          tasks { id title status priority assignee { id name } }
+        }
+      }`,
+      { id: projectId },
+    )
+    if (!data.project) throw new ApiError(`Project ${projectId} not found`)
+    return {
+      project: toProject(data.project, toUserRef(data.project.owner)),
+      tasks: data.project.tasks.map(toTaskSummary),
+    }
+  },
+
+  updateTaskStatus: async (taskId, status) => {
+    await request(
+      `mutation UpdateTaskStatus($id: ID!, $status: TaskStatus!) {
+        updateTaskStatus(id: $id, status: $status) { id }
+      }`,
+      { id: taskId, status },
+    )
   },
 }
