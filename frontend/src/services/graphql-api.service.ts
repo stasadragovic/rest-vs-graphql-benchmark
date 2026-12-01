@@ -1,0 +1,200 @@
+import { getToken, invalidateToken } from '../auth/token-storage'
+import type { AuthResponse, Project, TaskSummary, User, UserRef } from '../types/models'
+import { ApiError } from './api-error'
+import type { ApiService } from './api.service'
+
+const URL = `${import.meta.env.VITE_API_URL}/graphql`
+
+interface GraphQlError {
+  message: string
+  extensions?: { classification?: string }
+}
+
+// GraphQL ID stiže kao string; pretvaramo ga u broj da tipovi budu isti kao kod REST-a
+interface GqlUser extends Omit<User, 'id'> {
+  id: string
+}
+
+interface GqlUserRef {
+  id: string
+  name: string
+}
+
+interface GqlProject extends Omit<Project, 'id' | 'owner'> {
+  id: string
+}
+
+interface GqlTaskSummary extends Omit<TaskSummary, 'id' | 'assignee'> {
+  id: string
+  assignee: GqlUserRef | null
+}
+
+const toUser = (user: GqlUser): User => ({ ...user, id: Number(user.id) })
+
+const toUserRef = ({ id, name }: GqlUserRef): UserRef => ({ id: Number(id), name })
+
+const toProject = (project: GqlProject, owner: UserRef): Project => ({
+  ...project,
+  id: Number(project.id),
+  owner,
+})
+
+const toTaskSummary = (task: GqlTaskSummary): TaskSummary => ({
+  ...task,
+  id: Number(task.id),
+  assignee: task.assignee && toUserRef(task.assignee),
+})
+
+const USER_FIELDS = 'id name email createdAt'
+const PROJECT_FIELDS = 'id name description createdAt'
+
+async function request<T>(query: string, variables?: Record<string, unknown>): Promise<T> {
+  const token = getToken()
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (token) headers.Authorization = `Bearer ${token}`
+
+  const response = await fetch(URL, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ query, variables }),
+    cache: 'no-store',
+  })
+
+  // Neispravan ili istekao token odbija Spring Security pre GraphQL-a, pa stiže HTTP 401
+  if (response.status === 401 && token) {
+    invalidateToken()
+    throw new ApiError('Your session has expired. Please log in again.')
+  }
+
+  const result: { data?: T; errors?: GraphQlError[] } | null = await response.json().catch(() => null)
+  const error = result?.errors?.[0]
+
+  if (error) {
+    const unauthorized = error.extensions?.classification === 'UNAUTHORIZED'
+    if (unauthorized && token) {
+      invalidateToken()
+      throw new ApiError('Your session has expired. Please log in again.')
+    }
+    throw new ApiError(error.message)
+  }
+
+  if (!response.ok || !result?.data) {
+    throw new ApiError(`Request failed (${response.status})`)
+  }
+  return result.data
+}
+
+interface GqlAuthPayload {
+  token: string
+  user: GqlUser
+}
+
+const toAuthResponse = ({ token, user }: GqlAuthPayload): AuthResponse => ({ token, user: toUser(user) })
+
+export const graphqlApi: ApiService = {
+  login: async (email, password) => {
+    const data = await request<{ login: GqlAuthPayload }>(
+      `mutation Login($email: String!, $password: String!) {
+        login(email: $email, password: $password) { token user { ${USER_FIELDS} } }
+      }`,
+      { email, password },
+    )
+    return toAuthResponse(data.login)
+  },
+
+  register: async (name, email, password) => {
+    const data = await request<{ register: GqlAuthPayload }>(
+      `mutation Register($input: RegisterInput!) {
+        register(input: $input) { token user { ${USER_FIELDS} } }
+      }`,
+      { input: { name, email, password } },
+    )
+    return toAuthResponse(data.register)
+  },
+
+  getCurrentUser: async () => {
+    const data = await request<{ me: GqlUser }>(`query Me { me { ${USER_FIELDS} } }`)
+    return toUser(data.me)
+  },
+
+  getUsers: async () => {
+    const data = await request<{ users: GqlUserRef[] }>('query Users { users { id name } }')
+    return data.users.map(toUserRef)
+  },
+
+  getProjects: async (limit) => {
+    const data = await request<{ projects: (GqlProject & { owner: GqlUserRef })[] }>(
+      `query Projects($limit: Int!) {
+        projects(limit: $limit) { ${PROJECT_FIELDS} owner { id name } }
+      }`,
+      { limit },
+    )
+    return data.projects.map((project) => toProject(project, toUserRef(project.owner)))
+  },
+
+  // Vlasnik je sam korisnik, pa se ne traži ponovo za svaki projekat
+  getUserProjects: async (userId) => {
+    const data = await request<{ user: (GqlUserRef & { ownedProjects: GqlProject[] }) | null }>(
+      `query UserProjects($id: ID!) {
+        user(id: $id) { id name ownedProjects { ${PROJECT_FIELDS} } }
+      }`,
+      { id: userId },
+    )
+    // REST za nepostojećeg korisnika vraća 404, GraphQL vraća null – poruka je ista
+    if (!data.user) throw new ApiError(`User ${userId} not found`)
+    const owner = toUserRef(data.user)
+    return data.user.ownedProjects.map((project) => toProject(project, owner))
+  },
+
+  createProject: async (input) => {
+    const data = await request<{ createProject: { id: string } }>(
+      `mutation CreateProject($input: ProjectInput!) {
+        createProject(input: $input) { id }
+      }`,
+      { input },
+    )
+    return Number(data.createProject.id)
+  },
+
+  updateProject: async (id, input) => {
+    await request(
+      `mutation UpdateProject($id: ID!, $input: ProjectInput!) {
+        updateProject(id: $id, input: $input) { id }
+      }`,
+      { id, input },
+    )
+  },
+
+  deleteProject: async (id) => {
+    await request('mutation DeleteProject($id: ID!) { deleteProject(id: $id) }', { id })
+  },
+
+  getProjectBoard: async (projectId) => {
+    const data = await request<{
+      project: (GqlProject & { owner: GqlUserRef; tasks: GqlTaskSummary[] }) | null
+    }>(
+      `query ProjectBoard($id: ID!) {
+        project(id: $id) {
+          ${PROJECT_FIELDS}
+          owner { id name }
+          tasks { id title status priority assignee { id name } }
+        }
+      }`,
+      { id: projectId },
+    )
+    if (!data.project) throw new ApiError(`Project ${projectId} not found`)
+    return {
+      project: toProject(data.project, toUserRef(data.project.owner)),
+      tasks: data.project.tasks.map(toTaskSummary),
+    }
+  },
+
+  updateTaskStatus: async (taskId, status) => {
+    await request(
+      `mutation UpdateTaskStatus($id: ID!, $status: TaskStatus!) {
+        updateTaskStatus(id: $id, status: $status) { id }
+      }`,
+      { id: taskId, status },
+    )
+  },
+}

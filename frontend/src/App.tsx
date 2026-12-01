@@ -1,14 +1,43 @@
-import { createBrowserRouter, RouterProvider } from 'react-router'
+import { createBrowserRouter, Navigate, RouterProvider } from 'react-router'
+import AuthProvider from './auth/AuthProvider'
+import RequireAuth from './auth/RequireAuth'
 import Layout from './components/Layout'
+import BoardPage from './pages/BoardPage'
+import ErrorPage from './pages/ErrorPage'
 import LoginPage from './pages/LoginPage'
+import ProjectsPage from './pages/ProjectsPage'
 import RegisterPage from './pages/RegisterPage'
 
 const router = createBrowserRouter([
   { path: '/login', element: <LoginPage /> },
   { path: '/register', element: <RegisterPage /> },
-  { path: '/', element: <Layout /> },
+  {
+    element: <RequireAuth />,
+    children: [
+      {
+        path: '/',
+        element: <Layout />,
+        children: [
+          {
+            // Greška u stranici prikazuje ErrorPage, a zaglavlje aplikacije ostaje
+            errorElement: <ErrorPage />,
+            children: [
+              { index: true, element: <Navigate to="/projects" replace /> },
+              { path: 'projects', element: <ProjectsPage /> },
+              { path: 'projects/:projectId', element: <BoardPage /> },
+              { path: '*', element: <ErrorPage /> },
+            ],
+          },
+        ],
+      },
+    ],
+  },
 ])
 
 export default function App() {
-  return <RouterProvider router={router} />
+  return (
+    <AuthProvider>
+      <RouterProvider router={router} />
+    </AuthProvider>
+  )
 }

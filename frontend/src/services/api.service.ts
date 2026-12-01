@@ -1,3 +1,29 @@
+import type {
+  AuthResponse,
+  Project,
+  ProjectBoard,
+  ProjectInput,
+  TaskStatus,
+  User,
+  UserRef,
+} from '../types/models'
+import { graphqlApi } from './graphql-api.service'
+import { restApi } from './rest-api.service'
+
+export interface ApiService {
+  login(email: string, password: string): Promise<AuthResponse>
+  register(name: string, email: string, password: string): Promise<AuthResponse>
+  getCurrentUser(): Promise<User>
+  getUsers(): Promise<UserRef[]>
+  getProjects(limit: number): Promise<Project[]>
+  getUserProjects(userId: number): Promise<Project[]>
+  createProject(input: ProjectInput): Promise<number>
+  updateProject(id: number, input: ProjectInput): Promise<void>
+  deleteProject(id: number): Promise<void>
+  getProjectBoard(projectId: number): Promise<ProjectBoard>
+  updateTaskStatus(taskId: number, status: TaskStatus): Promise<void>
+}
+
 export type ApiMode = 'rest' | 'graphql'
 
 const STORAGE_KEY = 'apiMode'
@@ -29,4 +55,23 @@ export function setApiMode(mode: ApiMode): void {
 export function subscribeToApiMode(listener: () => void): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)
+}
+
+function current(): ApiService {
+  return currentMode === 'graphql' ? graphqlApi : restApi
+}
+
+// Implementacija se bira pri svakom pozivu, pa prekidač deluje odmah
+export const api: ApiService = {
+  login: (email, password) => current().login(email, password),
+  register: (name, email, password) => current().register(name, email, password),
+  getCurrentUser: () => current().getCurrentUser(),
+  getUsers: () => current().getUsers(),
+  getProjects: (limit) => current().getProjects(limit),
+  getUserProjects: (userId) => current().getUserProjects(userId),
+  createProject: (input) => current().createProject(input),
+  updateProject: (id, input) => current().updateProject(id, input),
+  deleteProject: (id) => current().deleteProject(id),
+  getProjectBoard: (projectId) => current().getProjectBoard(projectId),
+  updateTaskStatus: (taskId, status) => current().updateTaskStatus(taskId, status),
 }
