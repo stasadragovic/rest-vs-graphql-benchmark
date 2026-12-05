@@ -53,6 +53,14 @@ interface TaskDto {
   updatedAt: string
 }
 
+interface CommentDto {
+  id: number
+  taskId: number
+  authorId: number
+  text: string
+  createdAt: string
+}
+
 const toUserRef = ({ id, name }: User): UserRef => ({ id, name })
 
 const toTaskSummary = (task: TaskDto, users: Map<number, UserRef>): TaskSummary => ({
@@ -128,4 +136,55 @@ export const restApi: ApiService = {
   updateTaskStatus: async (taskId, status) => {
     await request<TaskDto>('PATCH', `/tasks/${taskId}/status`, { status })
   },
+
+  // Zadatak i komentari paralelno; projekat i korisnici tek kad se znaju njihovi id-jevi
+  getTask: async (taskId) => {
+    const [task, comments] = await Promise.all([
+      request<TaskDto>('GET', `/tasks/${taskId}`),
+      request<CommentDto[]>('GET', `/tasks/${taskId}/comments`),
+    ])
+    const userIds = comments.map((comment) => comment.authorId)
+    if (task.assigneeId !== null) userIds.push(task.assigneeId)
+    const [project, users] = await Promise.all([
+      request<ProjectDto>('GET', `/projects/${task.projectId}`),
+      getUsersByIds(userIds),
+    ])
+    return {
+      id: task.id,
+      title: task.title,
+      description: task.description,
+      status: task.status,
+      priority: task.priority,
+      dueDate: task.dueDate,
+      createdAt: task.createdAt,
+      updatedAt: task.updatedAt,
+      project: { id: project.id, name: project.name },
+      assignee: task.assigneeId === null ? null : users.get(task.assigneeId)!,
+      comments: comments.map((comment) => ({
+        id: comment.id,
+        text: comment.text,
+        createdAt: comment.createdAt,
+        author: users.get(comment.authorId)!,
+      })),
+    }
+  },
+
+  createTask: async (projectId, input) =>
+    (await request<TaskDto>('POST', `/projects/${projectId}/tasks`, input)).id,
+
+  updateTask: async (taskId, input) => {
+    await request<TaskDto>('PUT', `/tasks/${taskId}`, input)
+  },
+
+  deleteTask: (taskId) => request<void>('DELETE', `/tasks/${taskId}`),
+
+  createComment: async (taskId, text) => {
+    await request<CommentDto>('POST', `/tasks/${taskId}/comments`, { text })
+  },
+
+  updateComment: async (commentId, text) => {
+    await request<CommentDto>('PUT', `/comments/${commentId}`, { text })
+  },
+
+  deleteComment: (commentId) => request<void>('DELETE', `/comments/${commentId}`),
 }
