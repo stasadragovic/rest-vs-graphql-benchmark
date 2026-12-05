@@ -1,5 +1,5 @@
 import { getToken, invalidateToken } from '../auth/token-storage'
-import type { AuthResponse, Project, TaskSummary, User, UserRef } from '../types/models'
+import type { AuthResponse, Comment, Project, TaskDetails, TaskSummary, User, UserRef } from '../types/models'
 import { ApiError } from './api-error'
 import type { ApiService } from './api.service'
 
@@ -27,6 +27,18 @@ interface GqlProject extends Omit<Project, 'id' | 'owner'> {
 interface GqlTaskSummary extends Omit<TaskSummary, 'id' | 'assignee'> {
   id: string
   assignee: GqlUserRef | null
+}
+
+interface GqlComment extends Omit<Comment, 'id' | 'author'> {
+  id: string
+  author: GqlUserRef
+}
+
+interface GqlTaskDetails extends Omit<TaskDetails, 'id' | 'project' | 'assignee' | 'comments'> {
+  id: string
+  project: { id: string; name: string }
+  assignee: GqlUserRef | null
+  comments: GqlComment[]
 }
 
 const toUser = (user: GqlUser): User => ({ ...user, id: Number(user.id) })
@@ -196,5 +208,77 @@ export const graphqlApi: ApiService = {
       }`,
       { id: taskId, status },
     )
+  },
+
+  getTask: async (taskId) => {
+    const data = await request<{ task: GqlTaskDetails | null }>(
+      `query TaskDetails($id: ID!) {
+        task(id: $id) {
+          id title description status priority dueDate createdAt updatedAt
+          project { id name }
+          assignee { id name }
+          comments { id text createdAt author { id name } }
+        }
+      }`,
+      { id: taskId },
+    )
+    if (!data.task) throw new ApiError(`Task ${taskId} not found`)
+    const { task } = data
+    return {
+      ...task,
+      id: Number(task.id),
+      project: { id: Number(task.project.id), name: task.project.name },
+      assignee: task.assignee && toUserRef(task.assignee),
+      comments: task.comments.map((comment) => ({
+        ...comment,
+        id: Number(comment.id),
+        author: toUserRef(comment.author),
+      })),
+    }
+  },
+
+  createTask: async (projectId, input) => {
+    const data = await request<{ createTask: { id: string } }>(
+      `mutation CreateTask($projectId: ID!, $input: CreateTaskInput!) {
+        createTask(projectId: $projectId, input: $input) { id }
+      }`,
+      { projectId, input },
+    )
+    return Number(data.createTask.id)
+  },
+
+  updateTask: async (taskId, input) => {
+    await request(
+      `mutation UpdateTask($id: ID!, $input: UpdateTaskInput!) {
+        updateTask(id: $id, input: $input) { id }
+      }`,
+      { id: taskId, input },
+    )
+  },
+
+  deleteTask: async (taskId) => {
+    await request('mutation DeleteTask($id: ID!) { deleteTask(id: $id) }', { id: taskId })
+  },
+
+  createComment: async (taskId, text) => {
+    await request(
+      `mutation CreateComment($taskId: ID!, $text: String!) {
+        createComment(taskId: $taskId, text: $text) { id }
+      }`,
+      { taskId, text },
+    )
+  },
+
+  updateComment: async (commentId, text) => {
+    await request(
+      `mutation UpdateComment($id: ID!, $text: String!) {
+        updateComment(id: $id, text: $text) { id }
+      }`,
+      { id: commentId, text },
+    )
+  },
+
+  deleteComment: async (commentId) => {
+    await request('mutation DeleteComment($id: ID!) { deleteComment(id: $id) }', { id: commentId })
   },
 }

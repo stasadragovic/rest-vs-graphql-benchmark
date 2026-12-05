@@ -50,3 +50,37 @@ export interface ProjectBoard {
   project: Project
   tasks: TaskSummary[]
 }
+
+export interface Comment {
+  id: number
+  text: string
+  createdAt: string
+  author: UserRef
+}
+
+export interface TaskDetails {
+  id: number
+  title: string
+  description: string | null
+  status: TaskStatus
+  priority: number
+  dueDate: string | null
+  createdAt: string
+  updatedAt: string
+  project: { id: number; name: string }
+  assignee: UserRef | null
+  comments: Comment[]
+}
+
+// Novi zadatak backend uvek stavlja u TODO, pa status nije deo unosa
+export interface NewTaskInput {
+  title: string
+  description: string | null
+  priority: number
+  assigneeId: number | null
+  dueDate: string | null
+}
+
+export interface TaskInput extends NewTaskInput {
+  status: TaskStatus
+}

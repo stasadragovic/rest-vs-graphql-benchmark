@@ -1,8 +1,11 @@
 import type {
   AuthResponse,
+  NewTaskInput,
   Project,
   ProjectBoard,
   ProjectInput,
+  TaskDetails,
+  TaskInput,
   TaskStatus,
   User,
   UserRef,
@@ -22,6 +25,13 @@ export interface ApiService {
   deleteProject(id: number): Promise<void>
   getProjectBoard(projectId: number): Promise<ProjectBoard>
   updateTaskStatus(taskId: number, status: TaskStatus): Promise<void>
+  getTask(taskId: number): Promise<TaskDetails>
+  createTask(projectId: number, input: NewTaskInput): Promise<number>
+  updateTask(taskId: number, input: TaskInput): Promise<void>
+  deleteTask(taskId: number): Promise<void>
+  createComment(taskId: number, text: string): Promise<void>
+  updateComment(commentId: number, text: string): Promise<void>
+  deleteComment(commentId: number): Promise<void>
 }
 
 export type ApiMode = 'rest' | 'graphql'
@@ -74,4 +84,11 @@ export const api: ApiService = {
   deleteProject: (id) => current().deleteProject(id),
   getProjectBoard: (projectId) => current().getProjectBoard(projectId),
   updateTaskStatus: (taskId, status) => current().updateTaskStatus(taskId, status),
+  getTask: (taskId) => current().getTask(taskId),
+  createTask: (projectId, input) => current().createTask(projectId, input),
+  updateTask: (taskId, input) => current().updateTask(taskId, input),
+  deleteTask: (taskId) => current().deleteTask(taskId),
+  createComment: (taskId, text) => current().createComment(taskId, text),
+  updateComment: (commentId, text) => current().updateComment(commentId, text),
+  deleteComment: (commentId) => current().deleteComment(commentId),
 }
