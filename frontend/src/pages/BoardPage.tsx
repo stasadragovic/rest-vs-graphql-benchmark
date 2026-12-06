@@ -5,9 +5,9 @@ import BoardColumn from '../components/BoardColumn'
 import ErrorMessage from '../components/ErrorMessage'
 import TaskFormDialog from '../components/TaskFormDialog'
 import { useApiQuery } from '../hooks/useApiQuery'
-import { errorMessage } from '../services/api-error'
+import { useTaskStatusChange } from '../hooks/useTaskStatusChange'
 import { api } from '../services/api.service'
-import { TASK_STATUSES, type TaskStatus } from '../types/models'
+import { TASK_STATUSES } from '../types/models'
 import ErrorPage from './ErrorPage'
 
 export default function BoardPage() {
@@ -19,27 +19,8 @@ export default function BoardPage() {
 function Board({ projectId }: { projectId: number }) {
   const loadBoard = useCallback(() => api.getProjectBoard(projectId), [projectId])
   const board = useApiQuery(loadBoard)
-  // Status koji je korisnik izabrao, pre nego što backend potvrdi (kartica se pomera odmah)
-  const [moved, setMoved] = useState<Record<number, TaskStatus>>({})
-  const [moveError, setMoveError] = useState<string | null>(null)
+  const { tasks, moveTask, moveError } = useTaskStatusChange(board.data?.tasks)
   const [creating, setCreating] = useState(false)
-
-  const tasks = board.data?.tasks.map((task) => (moved[task.id] ? { ...task, status: moved[task.id] } : task)) ?? []
-
-  async function moveTask(taskId: number, status: TaskStatus) {
-    const task = tasks.find((t) => t.id === taskId)
-    if (!task || task.status === status) return
-
-    setMoveError(null)
-    setMoved((m) => ({ ...m, [taskId]: status }))
-    try {
-      await api.updateTaskStatus(taskId, status)
-    } catch (e) {
-      // Vraća karticu samo ako je u međuvremenu nije pomerio na drugo mesto
-      setMoved((m) => (m[taskId] === status ? { ...m, [taskId]: task.status } : m))
-      setMoveError(`Couldn't move "${task.title}": ${errorMessage(e)}`)
-    }
-  }
 
   const backLink = (
     <Link to="/projects" className="text-sm font-semibold text-primary-dark hover:underline">

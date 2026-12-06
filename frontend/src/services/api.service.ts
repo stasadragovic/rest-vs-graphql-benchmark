@@ -1,4 +1,5 @@
 import type {
+  AssignedTask,
   AuthResponse,
   NewTaskInput,
   Project,
@@ -25,6 +26,7 @@ export interface ApiService {
   deleteProject(id: number): Promise<void>
   getProjectBoard(projectId: number): Promise<ProjectBoard>
   updateTaskStatus(taskId: number, status: TaskStatus): Promise<void>
+  getUserTasks(userId: number): Promise<AssignedTask[]>
   getTask(taskId: number): Promise<TaskDetails>
   createTask(projectId: number, input: NewTaskInput): Promise<number>
   updateTask(taskId: number, input: TaskInput): Promise<void>
@@ -84,6 +86,7 @@ export const api: ApiService = {
   deleteProject: (id) => current().deleteProject(id),
   getProjectBoard: (projectId) => current().getProjectBoard(projectId),
   updateTaskStatus: (taskId, status) => current().updateTaskStatus(taskId, status),
+  getUserTasks: (userId) => current().getUserTasks(userId),
   getTask: (taskId) => current().getTask(taskId),
   createTask: (projectId, input) => current().createTask(projectId, input),
   updateTask: (taskId, input) => current().updateTask(taskId, input),

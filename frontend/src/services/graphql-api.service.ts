@@ -1,5 +1,5 @@
 import { getToken, invalidateToken } from '../auth/token-storage'
-import type { AuthResponse, Comment, Project, TaskDetails, TaskSummary, User, UserRef } from '../types/models'
+import type { AssignedTask, AuthResponse, Comment, Project, TaskDetails, TaskSummary, User, UserRef } from '../types/models'
 import { ApiError } from './api-error'
 import type { ApiService } from './api.service'
 
@@ -27,6 +27,11 @@ interface GqlProject extends Omit<Project, 'id' | 'owner'> {
 interface GqlTaskSummary extends Omit<TaskSummary, 'id' | 'assignee'> {
   id: string
   assignee: GqlUserRef | null
+}
+
+interface GqlAssignedTask extends Omit<AssignedTask, 'id' | 'project'> {
+  id: string
+  project: { id: string; name: string }
 }
 
 interface GqlComment extends Omit<Comment, 'id' | 'author'> {
@@ -208,6 +213,23 @@ export const graphqlApi: ApiService = {
       }`,
       { id: taskId, status },
     )
+  },
+
+  getUserTasks: async (userId) => {
+    const data = await request<{ user: { assignedTasks: GqlAssignedTask[] } | null }>(
+      `query UserTasks($id: ID!) {
+        user(id: $id) {
+          assignedTasks { id title status priority dueDate project { id name } }
+        }
+      }`,
+      { id: userId },
+    )
+    if (!data.user) throw new ApiError(`User ${userId} not found`)
+    return data.user.assignedTasks.map((task) => ({
+      ...task,
+      id: Number(task.id),
+      project: { id: Number(task.project.id), name: task.project.name },
+    }))
   },
 
   getTask: async (taskId) => {

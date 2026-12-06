@@ -51,6 +51,15 @@ export interface ProjectBoard {
   tasks: TaskSummary[]
 }
 
+export interface AssignedTask {
+  id: number
+  title: string
+  status: TaskStatus
+  priority: number
+  dueDate: string | null
+  project: { id: number; name: string }
+}
+
 export interface Comment {
   id: number
   text: string

@@ -137,6 +137,23 @@ export const restApi: ApiService = {
     await request<TaskDto>('PATCH', `/tasks/${taskId}/status`, { status })
   },
 
+  // Projekti se traže jednim pozivom, tek kad se iz zadataka saznaju njihovi id-jevi
+  getUserTasks: async (userId) => {
+    const tasks = await request<TaskDto[]>('GET', `/users/${userId}/tasks`)
+    const projectIds = [...new Set(tasks.map((task) => task.projectId))]
+    const projects =
+      projectIds.length === 0 ? [] : await request<ProjectDto[]>('GET', `/projects?ids=${projectIds.join(',')}`)
+    const projectNames = new Map(projects.map((project) => [project.id, project.name]))
+    return tasks.map((task) => ({
+      id: task.id,
+      title: task.title,
+      status: task.status,
+      priority: task.priority,
+      dueDate: task.dueDate,
+      project: { id: task.projectId, name: projectNames.get(task.projectId)! },
+    }))
+  },
+
   // Zadatak i komentari paralelno; projekat i korisnici tek kad se znaju njihovi id-jevi
   getTask: async (taskId) => {
     const [task, comments] = await Promise.all([
