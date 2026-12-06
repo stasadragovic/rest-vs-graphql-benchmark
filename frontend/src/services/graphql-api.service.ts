@@ -65,8 +65,10 @@ const toTaskSummary = (task: GqlTaskSummary): TaskSummary => ({
 const USER_FIELDS = 'id name email createdAt'
 const PROJECT_FIELDS = 'id name description createdAt'
 
-async function request<T>(query: string, variables?: Record<string, unknown>): Promise<T> {
-  const token = getToken()
+// auth: false za prijavu i registraciju – stari, istekao token bi Spring Security odbio sa 401
+// i pre nego što GraphQL proveri email i lozinku
+async function request<T>(query: string, variables?: Record<string, unknown>, auth = true): Promise<T> {
+  const token = auth ? getToken() : null
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (token) headers.Authorization = `Bearer ${token}`
 
@@ -115,6 +117,7 @@ export const graphqlApi: ApiService = {
         login(email: $email, password: $password) { token user { ${USER_FIELDS} } }
       }`,
       { email, password },
+      false,
     )
     return toAuthResponse(data.login)
   },
@@ -125,6 +128,7 @@ export const graphqlApi: ApiService = {
         register(input: $input) { token user { ${USER_FIELDS} } }
       }`,
       { input: { name, email, password } },
+      false,
     )
     return toAuthResponse(data.register)
   },

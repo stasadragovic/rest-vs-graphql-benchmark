@@ -5,8 +5,10 @@ import type { ApiService } from './api.service'
 
 const BASE_URL = `${import.meta.env.VITE_API_URL}/api`
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const token = getToken()
+// auth: false za prijavu i registraciju – stari, istekao token bi Spring Security odbio sa 401
+// i pre nego što proveri email i lozinku
+async function request<T>(method: string, path: string, body?: unknown, auth = true): Promise<T> {
+  const token = auth ? getToken() : null
   const headers: Record<string, string> = {}
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (token) headers.Authorization = `Bearer ${token}`
@@ -88,10 +90,10 @@ async function getUsersByIds(ids: number[]): Promise<Map<number, UserRef>> {
 }
 
 export const restApi: ApiService = {
-  login: (email, password) => request<AuthResponse>('POST', '/auth/login', { email, password }),
+  login: (email, password) => request<AuthResponse>('POST', '/auth/login', { email, password }, false),
 
   register: (name, email, password) =>
-    request<AuthResponse>('POST', '/auth/register', { name, email, password }),
+    request<AuthResponse>('POST', '/auth/register', { name, email, password }, false),
 
   getCurrentUser: () => request<User>('GET', '/users/me'),
 
