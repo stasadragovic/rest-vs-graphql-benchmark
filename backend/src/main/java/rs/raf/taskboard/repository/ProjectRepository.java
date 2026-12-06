@@ -11,6 +11,8 @@ public interface ProjectRepository extends JpaRepository<Project, Long> {
 
     List<Project> findByOrderByIdAsc(Limit limit);
 
+    List<Project> findByIdInOrderByIdAsc(Collection<Long> ids);
+
     List<Project> findByOwnerIdOrderByIdAsc(Long ownerId);
 
     List<Project> findByOwnerIdInOrderByIdAsc(Collection<Long> ownerIds);

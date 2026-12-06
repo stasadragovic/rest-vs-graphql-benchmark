@@ -35,6 +35,13 @@ public class ProjectService {
                 .toList();
     }
 
+    // Nepostojeći id se samo izostavlja, kao kod UserService.findAll(ids)
+    public List<ProjectDto> findAllByIds(Collection<Long> ids) {
+        return projectRepository.findByIdInOrderByIdAsc(ids).stream()
+                .map(ProjectDto::from)
+                .toList();
+    }
+
     public Optional<ProjectDto> findById(Long id) {
         return projectRepository.findById(id).map(ProjectDto::from);
     }

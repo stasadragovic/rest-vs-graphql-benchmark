@@ -190,6 +190,19 @@ abstract class ApiEqualityTests {
         assertSameData(rest, graphql);
     }
 
+    // Ekran „My tasks“: jedan poziv za sve projekte; nepostojeći id (999999) se samo izostavlja
+    @Test
+    void selectedProjects() throws Exception {
+        JsonNode rest = rest("/api/projects?ids=3,1,150,999999");
+
+        JsonNode graphql = graphql("""
+                { projects(ids: [3, 1, 150, 999999]) { %s owner { id } } }
+                """.formatted(PROJECT)).get("projects");
+
+        assertThat(rest.valueStream().map(ApiEqualityTests::id).toList()).containsExactly("1", "3", "150");
+        assertSameData(rest, graphql);
+    }
+
     @Test
     void allUsers() throws Exception {
         assertSameData(rest("/api/users"), graphql("{ users { %s } }".formatted(USER)).get("users"));

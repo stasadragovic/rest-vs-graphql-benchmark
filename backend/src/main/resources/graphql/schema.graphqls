@@ -1,5 +1,5 @@
 type Query {
-    projects(limit: Int! = 20): [Project!]!
+    projects(limit: Int! = 20, ids: [ID!]): [Project!]!
     project(id: ID!): Project
     task(id: ID!): Task
     users(ids: [ID!]): [User!]!
