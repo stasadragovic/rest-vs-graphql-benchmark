@@ -56,8 +56,8 @@ public class GraphQlApiController {
     }
 
     @QueryMapping
-    public List<ProjectDto> projects(@Argument int limit) {
-        return projectService.findAll(limit);
+    public List<ProjectDto> projects(@Argument int limit, @Argument List<Long> ids) {
+        return ids != null ? projectService.findAllByIds(ids) : projectService.findAll(limit);
     }
 
     @QueryMapping

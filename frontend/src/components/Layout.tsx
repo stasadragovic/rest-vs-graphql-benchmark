@@ -2,6 +2,9 @@ import { NavLink, Outlet } from 'react-router'
 import { useAuth } from '../auth/useAuth'
 import ApiSwitch from './ApiSwitch'
 
+const navLinkClass = ({ isActive }: { isActive: boolean }) =>
+  `rounded-md px-3 py-1.5 ${isActive ? 'bg-white/10 text-white' : 'text-muted hover:text-white'}`
+
 export default function Layout() {
   const { user, logout } = useAuth()
 
@@ -13,13 +16,11 @@ export default function Layout() {
             Task<span className="text-primary">Board</span>
           </span>
           <nav className="flex gap-1 text-sm font-semibold">
-            <NavLink
-              to="/projects"
-              className={({ isActive }) =>
-                `rounded-md px-3 py-1.5 ${isActive ? 'bg-white/10 text-white' : 'text-muted hover:text-white'}`
-              }
-            >
+            <NavLink to="/projects" className={navLinkClass}>
               Projects
+            </NavLink>
+            <NavLink to="/my-tasks" className={navLinkClass}>
+              My tasks
             </NavLink>
           </nav>
           <div className="ml-auto flex items-center gap-4">

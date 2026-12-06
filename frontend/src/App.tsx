@@ -5,8 +5,10 @@ import Layout from './components/Layout'
 import BoardPage from './pages/BoardPage'
 import ErrorPage from './pages/ErrorPage'
 import LoginPage from './pages/LoginPage'
+import MyTasksPage from './pages/MyTasksPage'
 import ProjectsPage from './pages/ProjectsPage'
 import RegisterPage from './pages/RegisterPage'
+import TaskPage from './pages/TaskPage'
 
 const router = createBrowserRouter([
   { path: '/login', element: <LoginPage /> },
@@ -25,6 +27,8 @@ const router = createBrowserRouter([
               { index: true, element: <Navigate to="/projects" replace /> },
               { path: 'projects', element: <ProjectsPage /> },
               { path: 'projects/:projectId', element: <BoardPage /> },
+              { path: 'tasks/:taskId', element: <TaskPage /> },
+              { path: 'my-tasks', element: <MyTasksPage /> },
               { path: '*', element: <ErrorPage /> },
             ],
           },

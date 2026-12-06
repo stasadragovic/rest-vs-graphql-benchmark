@@ -60,8 +60,9 @@ public class RestApiController {
     }
 
     @GetMapping("/projects")
-    public List<ProjectDto> getProjects(@RequestParam(defaultValue = "20") int limit) {
-        return projectService.findAll(limit);
+    public List<ProjectDto> getProjects(@RequestParam(defaultValue = "20") int limit,
+                                        @RequestParam(required = false) List<Long> ids) {
+        return ids != null ? projectService.findAllByIds(ids) : projectService.findAll(limit);
     }
 
     @GetMapping("/projects/{id}")

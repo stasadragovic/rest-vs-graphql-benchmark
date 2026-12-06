@@ -1,12 +1,7 @@
-import { useState, type DragEvent } from 'react'
+import { useTaskDrop } from '../hooks/useTaskDrop'
 import { STATUS_LABELS, type TaskStatus, type TaskSummary } from '../types/models'
+import { STATUS_HEADERS } from './status'
 import TaskCard from './TaskCard'
-
-const HEADERS: Record<TaskStatus, string> = {
-  TODO: 'bg-charcoal-light text-white',
-  IN_PROGRESS: 'bg-sand text-charcoal',
-  DONE: 'bg-primary-dark text-white',
-}
 
 interface BoardColumnProps {
   status: TaskStatus
@@ -15,29 +10,16 @@ interface BoardColumnProps {
 }
 
 export default function BoardColumn({ status, tasks, onMove }: BoardColumnProps) {
-  const [dragOver, setDragOver] = useState(false)
-
-  function handleDrop(e: DragEvent) {
-    e.preventDefault()
-    setDragOver(false)
-    const taskId = Number(e.dataTransfer.getData('text/plain'))
-    if (taskId) onMove(taskId, status)
-  }
+  const { dragOver, dropProps } = useTaskDrop((taskId) => onMove(taskId, status))
 
   return (
     <section
-      // preventDefault u dragOver je znak browser-u da se ovde sme spustiti
-      onDragOver={(e) => e.preventDefault()}
-      onDragEnter={() => setDragOver(true)}
-      onDragLeave={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOver(false)
-      }}
-      onDrop={handleDrop}
+      {...dropProps}
       className={`overflow-hidden rounded-xl bg-white shadow-md transition ${
         dragOver ? 'ring-4 ring-primary/50' : 'ring-1 ring-muted/40'
       }`}
     >
-      <h2 className={`flex items-center gap-2 px-4 py-3 text-sm font-bold tracking-wide uppercase ${HEADERS[status]}`}>
+      <h2 className={`flex items-center gap-2 px-4 py-3 text-sm font-bold tracking-wide uppercase ${STATUS_HEADERS[status]}`}>
         {STATUS_LABELS[status]}
         <span className="ml-auto rounded-full bg-white/25 px-2.5 py-0.5 text-xs">{tasks.length}</span>
       </h2>

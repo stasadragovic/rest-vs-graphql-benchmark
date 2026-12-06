@@ -53,6 +53,14 @@ interface TaskDto {
   updatedAt: string
 }
 
+interface CommentDto {
+  id: number
+  taskId: number
+  authorId: number
+  text: string
+  createdAt: string
+}
+
 const toUserRef = ({ id, name }: User): UserRef => ({ id, name })
 
 const toTaskSummary = (task: TaskDto, users: Map<number, UserRef>): TaskSummary => ({
@@ -128,4 +136,72 @@ export const restApi: ApiService = {
   updateTaskStatus: async (taskId, status) => {
     await request<TaskDto>('PATCH', `/tasks/${taskId}/status`, { status })
   },
+
+  // Projekti se traže jednim pozivom, tek kad se iz zadataka saznaju njihovi id-jevi
+  getUserTasks: async (userId) => {
+    const tasks = await request<TaskDto[]>('GET', `/users/${userId}/tasks`)
+    const projectIds = [...new Set(tasks.map((task) => task.projectId))]
+    const projects =
+      projectIds.length === 0 ? [] : await request<ProjectDto[]>('GET', `/projects?ids=${projectIds.join(',')}`)
+    const projectNames = new Map(projects.map((project) => [project.id, project.name]))
+    return tasks.map((task) => ({
+      id: task.id,
+      title: task.title,
+      status: task.status,
+      priority: task.priority,
+      dueDate: task.dueDate,
+      project: { id: task.projectId, name: projectNames.get(task.projectId)! },
+    }))
+  },
+
+  // Zadatak i komentari paralelno; projekat i korisnici tek kad se znaju njihovi id-jevi
+  getTask: async (taskId) => {
+    const [task, comments] = await Promise.all([
+      request<TaskDto>('GET', `/tasks/${taskId}`),
+      request<CommentDto[]>('GET', `/tasks/${taskId}/comments`),
+    ])
+    const userIds = comments.map((comment) => comment.authorId)
+    if (task.assigneeId !== null) userIds.push(task.assigneeId)
+    const [project, users] = await Promise.all([
+      request<ProjectDto>('GET', `/projects/${task.projectId}`),
+      getUsersByIds(userIds),
+    ])
+    return {
+      id: task.id,
+      title: task.title,
+      description: task.description,
+      status: task.status,
+      priority: task.priority,
+      dueDate: task.dueDate,
+      createdAt: task.createdAt,
+      updatedAt: task.updatedAt,
+      project: { id: project.id, name: project.name },
+      assignee: task.assigneeId === null ? null : users.get(task.assigneeId)!,
+      comments: comments.map((comment) => ({
+        id: comment.id,
+        text: comment.text,
+        createdAt: comment.createdAt,
+        author: users.get(comment.authorId)!,
+      })),
+    }
+  },
+
+  createTask: async (projectId, input) =>
+    (await request<TaskDto>('POST', `/projects/${projectId}/tasks`, input)).id,
+
+  updateTask: async (taskId, input) => {
+    await request<TaskDto>('PUT', `/tasks/${taskId}`, input)
+  },
+
+  deleteTask: (taskId) => request<void>('DELETE', `/tasks/${taskId}`),
+
+  createComment: async (taskId, text) => {
+    await request<CommentDto>('POST', `/tasks/${taskId}/comments`, { text })
+  },
+
+  updateComment: async (commentId, text) => {
+    await request<CommentDto>('PUT', `/comments/${commentId}`, { text })
+  },
+
+  deleteComment: (commentId) => request<void>('DELETE', `/comments/${commentId}`),
 }
