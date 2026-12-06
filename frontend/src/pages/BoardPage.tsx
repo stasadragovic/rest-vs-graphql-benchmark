@@ -1,5 +1,8 @@
 import { useCallback, useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useParams, useSearchParams } from 'react-router'
+import { useAuth } from '../auth/useAuth'
+import { assigneeKeyOf, buildAssigneeOptions, type AssigneeKey } from '../components/assignee'
+import AssigneeFilter, { AssigneeChips } from '../components/AssigneeFilter'
 import Avatar from '../components/Avatar'
 import BoardColumn from '../components/BoardColumn'
 import ErrorMessage from '../components/ErrorMessage'
@@ -16,11 +19,27 @@ export default function BoardPage() {
   return <Board projectId={projectId} />
 }
 
+// ?assignees=7,12,unassigned → [7, 12, 'unassigned']; neispravne vrednosti se preskaču
+function parseAssignees(value: string | null): AssigneeKey[] {
+  if (!value) return []
+  return value
+    .split(',')
+    .map((part) => (part === 'unassigned' ? part : Number(part)))
+    .filter((key) => key === 'unassigned' || (Number.isInteger(key) && key > 0))
+}
+
 function Board({ projectId }: { projectId: number }) {
+  const { user } = useAuth()
+  const [searchParams, setSearchParams] = useSearchParams()
   const loadBoard = useCallback(() => api.getProjectBoard(projectId), [projectId])
   const board = useApiQuery(loadBoard)
   const { tasks, moveTask, moveError } = useTaskStatusChange(board.data?.tasks)
   const [creating, setCreating] = useState(false)
+
+  // replace: svaki klik u filteru ne pravi novi korak u istoriji browser-a
+  function selectAssignees(keys: AssigneeKey[]) {
+    setSearchParams(keys.length ? { assignees: keys.join(',') } : {}, { replace: true })
+  }
 
   const backLink = (
     <Link to="/projects" className="text-sm font-semibold text-primary-dark hover:underline">
@@ -46,13 +65,25 @@ function Board({ projectId }: { projectId: number }) {
 
   const { project } = board.data
 
+  // Filter radi nad već učitanim zadacima – ne šalje nove zahteve ni u jednom API-ju
+  const present = new Set(tasks.map(assigneeKeyOf))
+  const selected = parseAssignees(searchParams.get('assignees')).filter((key) => present.has(key))
+  const visibleTasks = selected.length ? tasks.filter((task) => selected.includes(assigneeKeyOf(task))) : tasks
+  const assigneeOptions = buildAssigneeOptions(tasks, user?.id)
+  const toggleAssignee = (key: AssigneeKey) =>
+    selectAssignees(selected.includes(key) ? selected.filter((k) => k !== key) : [...selected, key])
+
   return (
     <div className={`space-y-6 transition-opacity ${board.loading ? 'opacity-60' : ''}`}>
       {backLink}
-      <div className="relative overflow-hidden rounded-2xl bg-charcoal-light px-6 py-6 text-white shadow-lg">
-        <div aria-hidden className="absolute -top-24 -right-24 h-64 w-64 rounded-full bg-primary/40 blur-3xl" />
-        <div className="relative flex flex-wrap items-end justify-between gap-4">
-          <div className="space-y-3">
+      {/* Hero ne seče sadržaj (lista filtera izlazi van njega); seče se samo sloj sa krugom */}
+      <div className="relative rounded-2xl bg-charcoal-light px-6 py-6 text-white shadow-lg">
+        <div aria-hidden className="absolute inset-0 overflow-hidden rounded-2xl">
+          <div className="absolute -top-24 -right-24 h-64 w-64 rounded-full bg-primary/40 blur-3xl" />
+        </div>
+        {/* Dve kolone: kad dugme postane šire (bedž sa brojem), sužava se tekst, a dugmad ostaju desno */}
+        <div className="relative grid gap-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
+          <div className="min-w-0 space-y-3">
             <h1 className="text-3xl font-bold">{project.name}</h1>
             {project.description && <p className="max-w-3xl text-sm text-white/75">{project.description}</p>}
             <p className="flex items-center gap-2 text-sm text-sand">
@@ -60,15 +91,35 @@ function Board({ projectId }: { projectId: number }) {
               Owner: <span className="font-semibold text-white">{project.owner.name}</span>
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setCreating(true)}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-bold text-white shadow hover:bg-primary-dark"
-          >
-            + New task
-          </button>
+          <div className="flex flex-wrap items-center gap-3 md:justify-end">
+            <AssigneeFilter
+              options={assigneeOptions}
+              currentUserId={user?.id}
+              selected={selected}
+              onToggle={toggleAssignee}
+            />
+            <button
+              type="button"
+              onClick={() => setCreating(true)}
+              className="rounded-md bg-primary px-4 py-2 text-sm font-bold text-white shadow hover:bg-primary-dark"
+            >
+              + New task
+            </button>
+          </div>
         </div>
       </div>
+
+      {selected.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <AssigneeChips options={assigneeOptions} currentUserId={user?.id} selected={selected} onToggle={toggleAssignee} />
+          <p className="text-sm text-black/60">
+            Showing {visibleTasks.length} of {tasks.length} tasks ·{' '}
+            <button type="button" onClick={() => selectAssignees([])} className="font-semibold text-primary-dark hover:underline">
+              Clear
+            </button>
+          </p>
+        </div>
+      )}
 
       <ErrorMessage message={moveError} />
 
@@ -77,7 +128,7 @@ function Board({ projectId }: { projectId: number }) {
           <BoardColumn
             key={status}
             status={status}
-            tasks={tasks.filter((task) => task.status === status)}
+            tasks={visibleTasks.filter((task) => task.status === status)}
             onMove={moveTask}
           />
         ))}
