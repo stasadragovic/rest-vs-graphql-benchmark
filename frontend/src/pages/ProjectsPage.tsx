@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router'
 import { useAuth } from '../auth/useAuth'
 import ConfirmDialog from '../components/ConfirmDialog'
 import ErrorMessage from '../components/ErrorMessage'
+import OwnerFilter from '../components/OwnerFilter'
 import ProjectCard from '../components/ProjectCard'
 import ProjectFormDialog from '../components/ProjectFormDialog'
 import { useApiQuery } from '../hooks/useApiQuery'
@@ -69,37 +70,20 @@ export default function ProjectsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="relative overflow-hidden rounded-2xl bg-charcoal-light px-6 py-6 text-white shadow-lg">
-        <div aria-hidden className="absolute -top-24 -right-24 h-64 w-64 rounded-full bg-primary/40 blur-3xl" />
-        <div aria-hidden className="absolute -bottom-32 left-1/3 h-56 w-56 rounded-full bg-sand/20 blur-3xl" />
-        <div className="relative flex flex-wrap items-end justify-between gap-4">
-          <div className="space-y-1">
+      {/* Hero ne seče sadržaj (lista vlasnika izlazi van njega); seče se samo sloj sa krugovima */}
+      <div className="relative rounded-2xl bg-charcoal-light px-6 py-6 text-white shadow-lg">
+        <div aria-hidden className="absolute inset-0 overflow-hidden rounded-2xl">
+          <div className="absolute -top-24 -right-24 h-64 w-64 rounded-full bg-primary/40 blur-3xl" />
+          <div className="absolute -bottom-32 left-1/3 h-56 w-56 rounded-full bg-sand/20 blur-3xl" />
+        </div>
+        {/* Dve kolone: natpis „Owner: …“ menja širinu po imenu, a dugmad ostaju desno */}
+        <div className="relative grid gap-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
+          <div className="min-w-0 space-y-1">
             <h1 className="text-3xl font-bold">Projects</h1>
             <p className="text-sm text-sand">{heading}</p>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="flex items-center gap-2 text-sm">
-              <span className="font-semibold text-white/80">Owner</span>
-              <select
-                value={ownerParam ?? ''}
-                onChange={(e) => selectOwner(e.target.value)}
-                className="rounded-md border-0 bg-white px-3 py-2 font-medium text-black outline-none focus:ring-2 focus:ring-sand"
-              >
-                <option value="">All projects</option>
-                <option value="me">My projects</option>
-                {users.data && (
-                  <optgroup label="Users">
-                    {users.data
-                      .filter((u) => u.id !== user?.id)
-                      .map((u) => (
-                        <option key={u.id} value={u.id}>
-                          {u.name}
-                        </option>
-                      ))}
-                  </optgroup>
-                )}
-              </select>
-            </label>
+          <div className="flex flex-wrap items-center gap-3 md:justify-end">
+            <OwnerFilter value={ownerParam ?? ''} users={users.data} currentUserId={user?.id} onChange={selectOwner} />
             <button
               type="button"
               onClick={() => setEditing('new')}
