@@ -10,6 +10,10 @@ import rs.raf.taskboard.dto.ProjectDto;
 import rs.raf.taskboard.dto.ProjectRequest;
 import rs.raf.taskboard.exception.NotFoundException;
 import rs.raf.taskboard.model.Project;
+import rs.raf.taskboard.model.ProjectMember;
+import rs.raf.taskboard.model.ProjectRole;
+import rs.raf.taskboard.model.User;
+import rs.raf.taskboard.repository.ProjectMemberRepository;
 import rs.raf.taskboard.repository.ProjectRepository;
 import rs.raf.taskboard.repository.UserRepository;
 
@@ -28,6 +32,7 @@ public class ProjectService {
 
     private final ProjectRepository projectRepository;
     private final UserRepository userRepository;
+    private final ProjectMemberRepository projectMemberRepository;
 
     public List<ProjectDto> findAll(int limit) {
         return projectRepository.findByOrderByIdAsc(Limit.of(limit)).stream()
@@ -64,14 +69,18 @@ public class ProjectService {
                 .collect(Collectors.groupingBy(ProjectDto::ownerId));
     }
 
+    // Vlasnik automatski postaje član projekta sa ulogom MANAGER
     @Transactional
     public ProjectDto create(Long ownerId, @Valid ProjectRequest request) {
+        User owner = userRepository.findById(ownerId)
+                .orElseThrow(() -> new NotFoundException("User", ownerId));
         Project project = new Project();
-        project.setOwner(userRepository.findById(ownerId)
-                .orElseThrow(() -> new NotFoundException("User", ownerId)));
+        project.setOwner(owner);
         project.setName(request.name());
         project.setDescription(request.description());
-        return ProjectDto.from(projectRepository.save(project));
+        Project saved = projectRepository.save(project);
+        projectMemberRepository.save(new ProjectMember(saved, owner, ProjectRole.MANAGER));
+        return ProjectDto.from(saved);
     }
 
     @Transactional
@@ -82,7 +91,7 @@ public class ProjectService {
         return ProjectDto.from(project);
     }
 
-    // Zadatke i komentare projekta briše baza (ON DELETE CASCADE)
+    // Zadatke, komentare, tehnologije i članove projekta briše baza (ON DELETE CASCADE)
     @Transactional
     public void delete(Long id) {
         projectRepository.delete(getProject(id));

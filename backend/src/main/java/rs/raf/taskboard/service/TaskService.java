@@ -9,11 +9,14 @@ import org.springframework.validation.annotation.Validated;
 import rs.raf.taskboard.dto.CreateTaskRequest;
 import rs.raf.taskboard.dto.TaskDto;
 import rs.raf.taskboard.dto.UpdateTaskRequest;
+import rs.raf.taskboard.exception.BusinessRuleException;
 import rs.raf.taskboard.exception.NotFoundException;
 import rs.raf.taskboard.model.Project;
+import rs.raf.taskboard.model.ProjectMemberId;
 import rs.raf.taskboard.model.Task;
 import rs.raf.taskboard.model.TaskStatus;
 import rs.raf.taskboard.model.User;
+import rs.raf.taskboard.repository.ProjectMemberRepository;
 import rs.raf.taskboard.repository.ProjectRepository;
 import rs.raf.taskboard.repository.TaskRepository;
 import rs.raf.taskboard.repository.UserRepository;
@@ -34,6 +37,7 @@ public class TaskService {
     private final TaskRepository taskRepository;
     private final ProjectRepository projectRepository;
     private final UserRepository userRepository;
+    private final ProjectMemberRepository projectMemberRepository;
 
     public Optional<TaskDto> findById(Long id) {
         return taskRepository.findById(id).map(TaskDto::from);
@@ -81,7 +85,7 @@ public class TaskService {
         if (request.priority() != null) {
             task.setPriority(request.priority());
         }
-        task.setAssignee(findAssignee(request.assigneeId()));
+        task.setAssignee(findAssignee(projectId, request.assigneeId()));
         task.setDueDate(request.dueDate());
         return TaskDto.from(taskRepository.save(task));
     }
@@ -93,7 +97,7 @@ public class TaskService {
         task.setDescription(request.description());
         task.setStatus(request.status());
         task.setPriority(request.priority());
-        task.setAssignee(findAssignee(request.assigneeId()));
+        task.setAssignee(findAssignee(task.getProject().getId(), request.assigneeId()));
         task.setDueDate(request.dueDate());
         // flush odmah, da @UpdateTimestamp postavi updatedAt pre pravljenja DTO-a
         return TaskDto.from(taskRepository.saveAndFlush(task));
@@ -115,10 +119,16 @@ public class TaskService {
         return taskRepository.findById(id).orElseThrow(() -> new NotFoundException("Task", id));
     }
 
-    private User findAssignee(Long assigneeId) {
+    // Zadatak može dobiti samo član projekta
+    private User findAssignee(Long projectId, Long assigneeId) {
         if (assigneeId == null) {
             return null;
         }
-        return userRepository.findById(assigneeId).orElseThrow(() -> new NotFoundException("User", assigneeId));
+        User assignee = userRepository.findById(assigneeId)
+                .orElseThrow(() -> new NotFoundException("User", assigneeId));
+        if (!projectMemberRepository.existsById(new ProjectMemberId(projectId, assigneeId))) {
+            throw new BusinessRuleException("User " + assigneeId + " is not a member of project " + projectId);
+        }
+        return assignee;
     }
 }

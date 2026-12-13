@@ -14,18 +14,26 @@ import rs.raf.taskboard.dto.CreateCommentRequest;
 import rs.raf.taskboard.dto.CreateTaskRequest;
 import rs.raf.taskboard.dto.LoginRequest;
 import rs.raf.taskboard.dto.ProjectDto;
+import rs.raf.taskboard.dto.ProjectMemberDto;
+import rs.raf.taskboard.dto.ProjectMemberRequest;
 import rs.raf.taskboard.dto.ProjectRequest;
+import rs.raf.taskboard.dto.ProjectTechnologyDto;
+import rs.raf.taskboard.dto.ProjectTechnologyRequest;
 import rs.raf.taskboard.dto.RegisterRequest;
 import rs.raf.taskboard.dto.TaskDto;
+import rs.raf.taskboard.dto.TechnologyDto;
 import rs.raf.taskboard.dto.UpdateCommentRequest;
 import rs.raf.taskboard.dto.UpdateTaskRequest;
 import rs.raf.taskboard.dto.UserDto;
 import rs.raf.taskboard.exception.NotFoundException;
+import rs.raf.taskboard.model.ProjectRole;
 import rs.raf.taskboard.model.TaskStatus;
 import rs.raf.taskboard.service.AuthService;
 import rs.raf.taskboard.service.CommentService;
+import rs.raf.taskboard.service.ProjectMemberService;
 import rs.raf.taskboard.service.ProjectService;
 import rs.raf.taskboard.service.TaskService;
+import rs.raf.taskboard.service.TechnologyService;
 import rs.raf.taskboard.service.UserService;
 
 import java.util.List;
@@ -41,6 +49,8 @@ public class GraphQlApiController {
     private final CommentService commentService;
     private final UserService userService;
     private final AuthService authService;
+    private final TechnologyService technologyService;
+    private final ProjectMemberService projectMemberService;
 
 
     @MutationMapping
@@ -136,6 +146,35 @@ public class GraphQlApiController {
     @MutationMapping
     public boolean deleteComment(@Argument Long id) {
         commentService.delete(id);
+        return true;
+    }
+
+    @QueryMapping
+    public List<TechnologyDto> technologies(@Argument List<Long> ids) {
+        return technologyService.findAll(ids);
+    }
+
+    @MutationMapping
+    public ProjectTechnologyDto setProjectTechnology(@Argument Long projectId, @Argument Long technologyId,
+                                                     @Argument String version) {
+        return technologyService.setTechnology(projectId, technologyId, new ProjectTechnologyRequest(version));
+    }
+
+    @MutationMapping
+    public boolean removeProjectTechnology(@Argument Long projectId, @Argument Long technologyId) {
+        technologyService.removeTechnology(projectId, technologyId);
+        return true;
+    }
+
+    @MutationMapping
+    public ProjectMemberDto setProjectMember(@Argument Long projectId, @Argument Long userId,
+                                             @Argument ProjectRole role) {
+        return projectMemberService.setMember(projectId, userId, new ProjectMemberRequest(role));
+    }
+
+    @MutationMapping
+    public boolean removeProjectMember(@Argument Long projectId, @Argument Long userId) {
+        projectMemberService.removeMember(projectId, userId);
         return true;
     }
 }

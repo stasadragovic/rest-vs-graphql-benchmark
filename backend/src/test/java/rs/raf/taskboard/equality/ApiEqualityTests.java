@@ -9,6 +9,7 @@ import org.skyscreamer.jsonassert.JSONCompareMode;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
@@ -24,6 +25,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -39,6 +41,8 @@ abstract class ApiEqualityTests {
     private static final String PROJECT = "id name description createdAt";
     private static final String TASK = "id title description status priority dueDate createdAt updatedAt";
     private static final String COMMENT = "id text createdAt";
+    private static final String TECHNOLOGY = "id name type";
+    private static final String MEMBER = "role joinedAt";
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -223,19 +227,165 @@ abstract class ApiEqualityTests {
         assertThat(graphql("{ project(id: 999999) { id } }").get("project").isNull()).isTrue();
     }
 
+    @Test
+    void projectTechnologies() throws Exception {
+        ArrayNode technologies = (ArrayNode) rest("/api/projects/7/technologies");
+        Map<String, JsonNode> byId = technologies(technologies.valueStream()
+                .map(t -> t.get("technologyId").asString()).toList());
+        technologies.forEach(t -> ((ObjectNode) t).set("technology", byId.get(t.get("technologyId").asString())));
+        ObjectNode rest = JSON.createObjectNode();
+        rest.set("technologies", technologies);
+
+        JsonNode graphql = graphql("""
+                { project(id: 7) { technologies { version project { id } technology { %s } } } }
+                """.formatted(TECHNOLOGY)).get("project");
+
+        assertThat(technologies).isNotEmpty();
+        assertSameData(rest, graphql);
+    }
+
+    @Test
+    void projectMembers() throws Exception {
+        ArrayNode members = (ArrayNode) rest("/api/projects/7/members");
+        Map<String, JsonNode> users = users(members.valueStream().map(m -> m.get("userId").asString()).toList());
+        members.forEach(m -> ((ObjectNode) m).set("user", users.get(m.get("userId").asString())));
+        ObjectNode rest = JSON.createObjectNode();
+        rest.set("members", members);
+
+        JsonNode graphql = graphql("""
+                { project(id: 7) { members { %s project { id } user { %s } } } }
+                """.formatted(MEMBER, USER)).get("project");
+
+        assertThat(members).isNotEmpty();
+        assertSameData(rest, graphql);
+    }
+
+    // Profil korisnika: REST ima tri talasa (članstva → projekti i njihove tehnologije → tehnologije)
+    @Test
+    void userProfile() throws Exception {
+        ObjectNode rest = (ObjectNode) rest("/api/users/7");
+        ArrayNode memberships = (ArrayNode) rest("/api/users/7/memberships");
+        String projectIds = memberships.valueStream()
+                .map(m -> m.get("projectId").asString())
+                .collect(Collectors.joining(","));
+
+        Map<String, ObjectNode> projects = new HashMap<>();
+        rest("/api/projects?ids=" + projectIds).forEach(p -> {
+            ObjectNode project = (ObjectNode) p;
+            project.set("technologies", JSON.createArrayNode());
+            projects.put(id(project), project);
+        });
+        ArrayNode projectTechnologies = (ArrayNode) rest("/api/project-technologies?projectIds=" + projectIds);
+        Map<String, JsonNode> technologies = technologies(projectTechnologies.valueStream()
+                .map(pt -> pt.get("technologyId").asString()).toList());
+        for (JsonNode pt : projectTechnologies) {
+            ((ObjectNode) pt).set("technology", technologies.get(pt.get("technologyId").asString()));
+            ((ArrayNode) projects.get(pt.get("projectId").asString()).get("technologies")).add(pt);
+        }
+        memberships.forEach(m -> ((ObjectNode) m).set("project", projects.get(m.get("projectId").asString())));
+        rest.set("memberships", memberships);
+
+        JsonNode graphql = graphql("""
+                { user(id: 7) { %1$s memberships { %2$s user { id }
+                    project { %3$s owner { id } technologies { version project { id } technology { %4$s } } } } } }
+                """.formatted(USER, MEMBER, PROJECT, TECHNOLOGY)).get("user");
+
+        assertThat(memberships).isNotEmpty();
+        assertSameData(rest, graphql);
+    }
+
+    // Novi projekat (preko oba API-ja) ima vlasnika kao MANAGER-a; pravila članstva važe isto u oba API-ja
+    @Test
+    void projectMembershipRules() throws Exception {
+        String restProjectId = id(JSON.readTree(client.post().uri("/api/projects")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("{\"name\": \"Test projekat\"}")
+                .retrieve()
+                .body(String.class)));
+        String graphqlProjectId = id(graphql("mutation { createProject(input: {name: \"Test projekat\"}) { id } }")
+                .get("createProject"));
+        try {
+            for (String projectId : List.of(restProjectId, graphqlProjectId)) {
+                ArrayNode members = (ArrayNode) rest("/api/projects/" + projectId + "/members");
+                assertThat(members).hasSize(1);
+                assertThat(members.get(0).get("userId").asString()).isEqualTo("1");
+                assertThat(members.get(0).get("role").asString()).isEqualTo("MANAGER");
+                ObjectNode rest = JSON.createObjectNode();
+                rest.set("members", members);
+                assertSameData(rest, graphql("{ project(id: %s) { members { %s project { id } user { id } } } }"
+                        .formatted(projectId, MEMBER)).get("project"));
+            }
+
+            String p = restProjectId;
+            // Korisnik 2 nije član novog projekta
+            assertSameError(HttpMethod.POST, "/api/projects/" + p + "/tasks", "{\"title\": \"X\", \"assigneeId\": 2}",
+                    "mutation { createTask(projectId: %s, input: {title: \"X\", assigneeId: 2}) { id } }".formatted(p),
+                    "User 2 is not a member of project " + p);
+            assertThat(rest("/api/projects/" + p + "/tasks")).isEmpty();
+
+            assertSameError(HttpMethod.DELETE, "/api/projects/" + p + "/members/1", null,
+                    "mutation { removeProjectMember(projectId: %s, userId: 1) }".formatted(p),
+                    "The project owner cannot be removed from the project");
+            assertSameError(HttpMethod.PUT, "/api/projects/" + p + "/members/1", "{\"role\": \"TESTER\"}",
+                    "mutation { setProjectMember(projectId: %s, userId: 1, role: TESTER) { role } }".formatted(p),
+                    "The role of the project owner cannot be changed");
+
+            // Kad postane član, može dobiti zadatak, a tada ne može biti uklonjen
+            graphql("mutation { setProjectMember(projectId: %s, userId: 2, role: DEVELOPER) { role } }".formatted(p));
+            client.post().uri("/api/projects/" + p + "/tasks")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body("{\"title\": \"X\", \"assigneeId\": 2}")
+                    .retrieve()
+                    .toBodilessEntity();
+            assertSameError(HttpMethod.DELETE, "/api/projects/" + p + "/members/2", null,
+                    "mutation { removeProjectMember(projectId: %s, userId: 2) }".formatted(p),
+                    "User 2 has assigned tasks in project " + p + " and cannot be removed");
+        } finally {
+            client.delete().uri("/api/projects/" + restProjectId).retrieve().toBodilessEntity();
+            client.delete().uri("/api/projects/" + graphqlProjectId).retrieve().toBodilessEntity();
+        }
+    }
+
+    // REST: 409 sa porukom u "detail"; GraphQL: greška BAD_REQUEST sa istom porukom
+    private void assertSameError(HttpMethod method, String path, String body, String mutation, String message) {
+        RestClient.RequestBodySpec request = client.method(method).uri(path).contentType(MediaType.APPLICATION_JSON);
+        if (body != null) {
+            request.body(body);
+        }
+        JsonNode restError = request.exchange((req, response) -> {
+            assertThat(response.getStatusCode().value()).isEqualTo(409);
+            return JSON.readTree(response.getBody());
+        });
+        assertThat(restError.get("detail").asString()).isEqualTo(message);
+
+        JsonNode graphqlError = graphqlResponse(mutation).get("errors").get(0);
+        assertThat(graphqlError.get("message").asString()).isEqualTo(message);
+        assertThat(graphqlError.get("extensions").get("classification").asString()).isEqualTo("BAD_REQUEST");
+    }
+
     private JsonNode rest(String path) {
         return JSON.readTree(client.get().uri(path).retrieve().body(String.class));
     }
 
     private JsonNode graphql(String query) {
-        String response = client.post().uri("/graphql")
+        JsonNode json = graphqlResponse(query);
+        assertThat(json.has("errors")).as(json.toString()).isFalse();
+        return json.get("data");
+    }
+
+    private JsonNode graphqlResponse(String query) {
+        return JSON.readTree(client.post().uri("/graphql")
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(JSON.writeValueAsString(Map.of("query", query)))
                 .retrieve()
-                .body(String.class);
-        JsonNode json = JSON.readTree(response);
-        assertThat(json.has("errors")).as(response).isFalse();
-        return json.get("data");
+                .body(String.class));
+    }
+
+    private Map<String, JsonNode> technologies(Collection<String> ids) {
+        Map<String, JsonNode> technologies = new HashMap<>();
+        rest("/api/technologies?ids=" + String.join(",", new LinkedHashSet<>(ids)))
+                .forEach(technology -> technologies.put(id(technology), technology));
+        return technologies;
     }
 
     // Jedan REST poziv za sve potrebne korisnike, kao što bi uradio frontend

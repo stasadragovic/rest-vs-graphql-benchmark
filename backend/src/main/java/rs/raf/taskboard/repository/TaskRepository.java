@@ -15,4 +15,6 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
     List<Task> findByAssigneeIdOrderByIdAsc(Long assigneeId);
 
     List<Task> findByAssigneeIdInOrderByIdAsc(Collection<Long> assigneeIds);
+
+    boolean existsByProjectIdAndAssigneeId(Long projectId, Long assigneeId);
 }

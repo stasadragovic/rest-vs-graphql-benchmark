@@ -21,9 +21,14 @@ import rs.raf.taskboard.dto.CreateCommentRequest;
 import rs.raf.taskboard.dto.CreateTaskRequest;
 import rs.raf.taskboard.dto.LoginRequest;
 import rs.raf.taskboard.dto.ProjectDto;
+import rs.raf.taskboard.dto.ProjectMemberDto;
+import rs.raf.taskboard.dto.ProjectMemberRequest;
 import rs.raf.taskboard.dto.ProjectRequest;
+import rs.raf.taskboard.dto.ProjectTechnologyDto;
+import rs.raf.taskboard.dto.ProjectTechnologyRequest;
 import rs.raf.taskboard.dto.RegisterRequest;
 import rs.raf.taskboard.dto.TaskDto;
+import rs.raf.taskboard.dto.TechnologyDto;
 import rs.raf.taskboard.dto.UpdateCommentRequest;
 import rs.raf.taskboard.dto.UpdateTaskRequest;
 import rs.raf.taskboard.dto.UpdateTaskStatusRequest;
@@ -31,8 +36,10 @@ import rs.raf.taskboard.dto.UserDto;
 import rs.raf.taskboard.exception.NotFoundException;
 import rs.raf.taskboard.service.AuthService;
 import rs.raf.taskboard.service.CommentService;
+import rs.raf.taskboard.service.ProjectMemberService;
 import rs.raf.taskboard.service.ProjectService;
 import rs.raf.taskboard.service.TaskService;
+import rs.raf.taskboard.service.TechnologyService;
 import rs.raf.taskboard.service.UserService;
 
 import java.util.List;
@@ -47,6 +54,8 @@ public class RestApiController {
     private final CommentService commentService;
     private final UserService userService;
     private final AuthService authService;
+    private final TechnologyService technologyService;
+    private final ProjectMemberService projectMemberService;
 
     @PostMapping("/auth/register")
     @ResponseStatus(HttpStatus.CREATED)
@@ -166,5 +175,55 @@ public class RestApiController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteComment(@PathVariable Long id) {
         commentService.delete(id);
+    }
+
+    @GetMapping("/technologies")
+    public List<TechnologyDto> getTechnologies(@RequestParam(required = false) List<Long> ids) {
+        return technologyService.findAll(ids);
+    }
+
+    @GetMapping("/projects/{id}/technologies")
+    public List<ProjectTechnologyDto> getProjectTechnologies(@PathVariable Long id) {
+        return technologyService.findByProject(id);
+    }
+
+    // Tehnologije više projekata jednim pozivom, isti razlog kao /users?ids= i /projects?ids=
+    @GetMapping("/project-technologies")
+    public List<ProjectTechnologyDto> getTechnologiesOfProjects(@RequestParam List<Long> projectIds) {
+        return technologyService.findAllByProjects(projectIds);
+    }
+
+    @PutMapping("/projects/{id}/technologies/{technologyId}")
+    public ProjectTechnologyDto setProjectTechnology(@PathVariable Long id, @PathVariable Long technologyId,
+                                                     @RequestBody ProjectTechnologyRequest request) {
+        return technologyService.setTechnology(id, technologyId, request);
+    }
+
+    @DeleteMapping("/projects/{id}/technologies/{technologyId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void removeProjectTechnology(@PathVariable Long id, @PathVariable Long technologyId) {
+        technologyService.removeTechnology(id, technologyId);
+    }
+
+    @GetMapping("/projects/{id}/members")
+    public List<ProjectMemberDto> getProjectMembers(@PathVariable Long id) {
+        return projectMemberService.findByProject(id);
+    }
+
+    @GetMapping("/users/{id}/memberships")
+    public List<ProjectMemberDto> getUserMemberships(@PathVariable Long id) {
+        return projectMemberService.findByUser(id);
+    }
+
+    @PutMapping("/projects/{id}/members/{userId}")
+    public ProjectMemberDto setProjectMember(@PathVariable Long id, @PathVariable Long userId,
+                                             @RequestBody ProjectMemberRequest request) {
+        return projectMemberService.setMember(id, userId, request);
+    }
+
+    @DeleteMapping("/projects/{id}/members/{userId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void removeProjectMember(@PathVariable Long id, @PathVariable Long userId) {
+        projectMemberService.removeMember(id, userId);
     }
 }

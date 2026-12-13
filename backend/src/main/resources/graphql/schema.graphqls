@@ -5,6 +5,7 @@ type Query {
     users(ids: [ID!]): [User!]!
     user(id: ID!): User
     me: User!
+    technologies(ids: [ID!]): [Technology!]!
 }
 
 type Mutation {
@@ -20,6 +21,10 @@ type Mutation {
     createComment(taskId: ID!, text: String!): Comment!
     updateComment(id: ID!, text: String!): Comment!
     deleteComment(id: ID!): Boolean!
+    setProjectTechnology(projectId: ID!, technologyId: ID!, version: String!): ProjectTechnology!
+    removeProjectTechnology(projectId: ID!, technologyId: ID!): Boolean!
+    setProjectMember(projectId: ID!, userId: ID!, role: ProjectRole!): ProjectMember!
+    removeProjectMember(projectId: ID!, userId: ID!): Boolean!
 }
 
 input RegisterInput {
@@ -62,6 +67,8 @@ type Project {
     createdAt: String!
     owner: User!
     tasks: [Task!]!
+    technologies: [ProjectTechnology!]!
+    members: [ProjectMember!]!
 }
 
 type Task {
@@ -99,4 +106,39 @@ type User {
     createdAt: String!
     assignedTasks: [Task!]!
     ownedProjects: [Project!]!
+    memberships: [ProjectMember!]!
+}
+
+enum TechnologyType {
+    FRONTEND
+    BACKEND
+    DATABASE
+    DEVOPS
+    TESTING
+}
+
+enum ProjectRole {
+    MANAGER
+    DEVELOPER
+    TESTER
+    DESIGNER
+}
+
+type Technology {
+    id: ID!
+    name: String!
+    type: TechnologyType!
+}
+
+type ProjectTechnology {
+    version: String!
+    technology: Technology!
+    project: Project!
+}
+
+type ProjectMember {
+    role: ProjectRole!
+    joinedAt: String!
+    user: User!
+    project: Project!
 }

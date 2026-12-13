@@ -6,11 +6,16 @@ import org.springframework.graphql.data.method.annotation.BatchMapping;
 import org.springframework.stereotype.Controller;
 import rs.raf.taskboard.dto.CommentDto;
 import rs.raf.taskboard.dto.ProjectDto;
+import rs.raf.taskboard.dto.ProjectMemberDto;
+import rs.raf.taskboard.dto.ProjectTechnologyDto;
 import rs.raf.taskboard.dto.TaskDto;
+import rs.raf.taskboard.dto.TechnologyDto;
 import rs.raf.taskboard.dto.UserDto;
 import rs.raf.taskboard.service.CommentService;
+import rs.raf.taskboard.service.ProjectMemberService;
 import rs.raf.taskboard.service.ProjectService;
 import rs.raf.taskboard.service.TaskService;
+import rs.raf.taskboard.service.TechnologyService;
 import rs.raf.taskboard.service.UserService;
 
 import java.util.List;
@@ -29,6 +34,8 @@ public class BatchGraphQlResolver {
     private final TaskService taskService;
     private final CommentService commentService;
     private final UserService userService;
+    private final TechnologyService technologyService;
+    private final ProjectMemberService projectMemberService;
 
     @BatchMapping(typeName = "Project")
     public List<UserDto> owner(List<ProjectDto> projects) {
@@ -86,5 +93,55 @@ public class BatchGraphQlResolver {
     public List<List<ProjectDto>> ownedProjects(List<UserDto> users) {
         Map<Long, List<ProjectDto>> projects = projectService.findByOwners(users.stream().map(UserDto::id).toList());
         return users.stream().map(u -> projects.getOrDefault(u.id(), List.of())).toList();
+    }
+
+    @BatchMapping(typeName = "Project")
+    public List<List<ProjectTechnologyDto>> technologies(List<ProjectDto> projects) {
+        Map<Long, List<ProjectTechnologyDto>> technologies =
+                technologyService.findByProjects(projects.stream().map(ProjectDto::id).toList());
+        return projects.stream().map(p -> technologies.getOrDefault(p.id(), List.of())).toList();
+    }
+
+    @BatchMapping(typeName = "Project")
+    public List<List<ProjectMemberDto>> members(List<ProjectDto> projects) {
+        Map<Long, List<ProjectMemberDto>> members =
+                projectMemberService.findByProjects(projects.stream().map(ProjectDto::id).toList());
+        return projects.stream().map(p -> members.getOrDefault(p.id(), List.of())).toList();
+    }
+
+    @BatchMapping(typeName = "User")
+    public List<List<ProjectMemberDto>> memberships(List<UserDto> users) {
+        Map<Long, List<ProjectMemberDto>> memberships =
+                projectMemberService.findByUsers(users.stream().map(UserDto::id).toList());
+        return users.stream().map(u -> memberships.getOrDefault(u.id(), List.of())).toList();
+    }
+
+    // Isto ime metode za dva tipa ne može (List<A> i List<B> su za Javu isti tip), pa se polje zadaje sa field
+    @BatchMapping(typeName = "ProjectTechnology", field = "technology")
+    public List<TechnologyDto> projectTechnologyTechnology(List<ProjectTechnologyDto> projectTechnologies) {
+        Map<Long, TechnologyDto> technologies = technologyService.findByIds(
+                projectTechnologies.stream().map(ProjectTechnologyDto::technologyId).distinct().toList());
+        return projectTechnologies.stream().map(pt -> technologies.get(pt.technologyId())).toList();
+    }
+
+    @BatchMapping(typeName = "ProjectTechnology", field = "project")
+    public List<ProjectDto> projectTechnologyProject(List<ProjectTechnologyDto> projectTechnologies) {
+        Map<Long, ProjectDto> projects = projectService.findByIds(
+                projectTechnologies.stream().map(ProjectTechnologyDto::projectId).distinct().toList());
+        return projectTechnologies.stream().map(pt -> projects.get(pt.projectId())).toList();
+    }
+
+    @BatchMapping(typeName = "ProjectMember", field = "user")
+    public List<UserDto> memberUser(List<ProjectMemberDto> members) {
+        Map<Long, UserDto> users = userService.findByIds(
+                members.stream().map(ProjectMemberDto::userId).distinct().toList());
+        return members.stream().map(m -> users.get(m.userId())).toList();
+    }
+
+    @BatchMapping(typeName = "ProjectMember", field = "project")
+    public List<ProjectDto> memberProject(List<ProjectMemberDto> members) {
+        Map<Long, ProjectDto> projects = projectService.findByIds(
+                members.stream().map(ProjectMemberDto::projectId).distinct().toList());
+        return members.stream().map(m -> projects.get(m.projectId())).toList();
     }
 }
