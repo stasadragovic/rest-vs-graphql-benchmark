@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { HERO_BUTTON_CLASS } from './hero'
 
 // Širina liste u px – mora da odgovara klasi w-72
 const PANEL_WIDTH = 288
@@ -47,7 +48,7 @@ export default function Dropdown({ label, children }: DropdownProps) {
       className="relative"
     >
       <summary
-        className={`flex cursor-pointer list-none items-center gap-2 rounded-md px-4 py-2 text-sm font-bold text-white shadow ring-1 ring-white/30 transition hover:bg-white/20 [&::-webkit-details-marker]:hidden ${
+        className={`${HERO_BUTTON_CLASS} cursor-pointer list-none [&::-webkit-details-marker]:hidden ${
           open ? 'bg-white/20' : 'bg-white/10'
         }`}
       >

@@ -46,9 +46,62 @@ export interface TaskSummary {
   assignee: UserRef | null
 }
 
+export const TECHNOLOGY_TYPES = ['FRONTEND', 'BACKEND', 'DATABASE', 'DEVOPS', 'TESTING'] as const
+
+export type TechnologyType = (typeof TECHNOLOGY_TYPES)[number]
+
+export const TECHNOLOGY_TYPE_LABELS: Record<TechnologyType, string> = {
+  FRONTEND: 'Frontend',
+  BACKEND: 'Backend',
+  DATABASE: 'Database',
+  DEVOPS: 'DevOps',
+  TESTING: 'Testing',
+}
+
+export interface Technology {
+  id: number
+  name: string
+  type: TechnologyType
+}
+
+export interface ProjectTechnology {
+  technology: Technology
+  version: string
+}
+
+export const PROJECT_ROLES = ['MANAGER', 'DEVELOPER', 'TESTER', 'DESIGNER'] as const
+
+export type ProjectRole = (typeof PROJECT_ROLES)[number]
+
+export const ROLE_LABELS: Record<ProjectRole, string> = {
+  MANAGER: 'Manager',
+  DEVELOPER: 'Developer',
+  TESTER: 'Tester',
+  DESIGNER: 'Designer',
+}
+
+export interface ProjectMember {
+  user: UserRef
+  role: ProjectRole
+  joinedAt: string
+}
+
 export interface ProjectBoard {
   project: Project
   tasks: TaskSummary[]
+  technologies: ProjectTechnology[]
+}
+
+// Profil prikazuje samo nazive tehnologija, bez verzija
+export interface Membership {
+  role: ProjectRole
+  joinedAt: string
+  project: { id: number; name: string; technologies: Technology[] }
+}
+
+export interface UserProfile {
+  user: User
+  memberships: Membership[]
 }
 
 export interface AssignedTask {

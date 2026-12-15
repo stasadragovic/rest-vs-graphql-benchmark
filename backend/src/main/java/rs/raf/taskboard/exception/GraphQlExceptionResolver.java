@@ -21,7 +21,7 @@ public class GraphQlExceptionResolver extends DataFetcherExceptionResolverAdapte
             return error(env, ErrorType.NOT_FOUND, ex.getMessage());
         }
         // GraphQL nema tip greške za konflikt (409), najbliži je BAD_REQUEST
-        if (ex instanceof EmailAlreadyUsedException) {
+        if (ex instanceof EmailAlreadyUsedException || ex instanceof BusinessRuleException) {
             return error(env, ErrorType.BAD_REQUEST, ex.getMessage());
         }
         if (ex instanceof InvalidCredentialsException) {

@@ -1,27 +1,29 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useState, type FormEvent, type ReactNode } from 'react'
 import { useApiQuery } from '../hooks/useApiQuery'
 import { errorMessage } from '../services/api-error'
 import { api } from '../services/api.service'
 import { STATUS_LABELS, TASK_STATUSES, type NewTaskInput, type TaskDetails, type TaskStatus } from '../types/models'
 import ErrorMessage from './ErrorMessage'
 import FormField from './FormField'
+import { compareByName } from './member'
 import Modal from './Modal'
 import { PRIORITIES } from './priority'
 
 const FIELD_CLASS =
   'w-full rounded-md border border-muted bg-white px-3 py-2 outline-none focus:border-primary focus:ring-2 focus:ring-primary/30'
 
-const loadUsers = () => api.getUsers()
-
 interface TaskFormDialogProps {
+  projectId: number
   // null = novi zadatak (bez polja za status)
   task: TaskDetails | null
   onSave: (input: NewTaskInput, status: TaskStatus) => Promise<void>
   onClose: () => void
 }
 
-export default function TaskFormDialog({ task, onSave, onClose }: TaskFormDialogProps) {
-  const users = useApiQuery(loadUsers)
+export default function TaskFormDialog({ projectId, task, onSave, onClose }: TaskFormDialogProps) {
+  // Zaduženi može biti samo član projekta (pravilo backenda), pa se nude samo članovi
+  const loadMembers = useCallback(() => api.getProjectMembers(projectId), [projectId])
+  const members = useApiQuery(loadMembers)
   const [title, setTitle] = useState(task?.title ?? '')
   const [description, setDescription] = useState(task?.description ?? '')
   const [status, setStatus] = useState<TaskStatus>(task?.status ?? 'TODO')
@@ -31,8 +33,8 @@ export default function TaskFormDialog({ task, onSave, onClose }: TaskFormDialog
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
-  // Dok se lista korisnika ne učita, trenutni izvršilac mora biti u listi da se ne bi izgubio
-  const assigneeOptions = users.data ?? (task?.assignee ? [task.assignee] : [])
+  // Dok se lista članova ne učita, trenutni izvršilac mora biti u listi da se ne bi izgubio
+  const assigneeOptions = members.data?.map((m) => m.user).sort(compareByName) ?? (task?.assignee ? [task.assignee] : [])
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
@@ -87,7 +89,7 @@ export default function TaskFormDialog({ task, onSave, onClose }: TaskFormDialog
             <select
               value={assigneeId}
               onChange={(e) => setAssigneeId(e.target.value)}
-              disabled={!users.data}
+              disabled={!members.data}
               className={FIELD_CLASS}
             >
               <option value="">Unassigned</option>
@@ -102,7 +104,7 @@ export default function TaskFormDialog({ task, onSave, onClose }: TaskFormDialog
             <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className={FIELD_CLASS} />
           </Field>
         </div>
-        <ErrorMessage message={users.error ?? error} />
+        <ErrorMessage message={members.error ?? error} />
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} className="rounded-md px-4 py-2 text-sm font-semibold hover:bg-muted-light">
             Cancel

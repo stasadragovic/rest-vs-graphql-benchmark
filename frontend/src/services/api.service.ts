@@ -5,10 +5,14 @@ import type {
   Project,
   ProjectBoard,
   ProjectInput,
+  ProjectMember,
+  ProjectRole,
   TaskDetails,
   TaskInput,
   TaskStatus,
+  Technology,
   User,
+  UserProfile,
   UserRef,
 } from '../types/models'
 import { graphqlApi } from './graphql-api.service'
@@ -34,6 +38,13 @@ export interface ApiService {
   createComment(taskId: number, text: string): Promise<void>
   updateComment(commentId: number, text: string): Promise<void>
   deleteComment(commentId: number): Promise<void>
+  getTechnologies(): Promise<Technology[]>
+  setProjectTechnology(projectId: number, technologyId: number, version: string): Promise<void>
+  removeProjectTechnology(projectId: number, technologyId: number): Promise<void>
+  getProjectMembers(projectId: number): Promise<ProjectMember[]>
+  setProjectMember(projectId: number, userId: number, role: ProjectRole): Promise<void>
+  removeProjectMember(projectId: number, userId: number): Promise<void>
+  getUserProfile(userId: number): Promise<UserProfile>
 }
 
 export type ApiMode = 'rest' | 'graphql'
@@ -94,4 +105,12 @@ export const api: ApiService = {
   createComment: (taskId, text) => current().createComment(taskId, text),
   updateComment: (commentId, text) => current().updateComment(commentId, text),
   deleteComment: (commentId) => current().deleteComment(commentId),
+  getTechnologies: () => current().getTechnologies(),
+  setProjectTechnology: (projectId, technologyId, version) =>
+    current().setProjectTechnology(projectId, technologyId, version),
+  removeProjectTechnology: (projectId, technologyId) => current().removeProjectTechnology(projectId, technologyId),
+  getProjectMembers: (projectId) => current().getProjectMembers(projectId),
+  setProjectMember: (projectId, userId, role) => current().setProjectMember(projectId, userId, role),
+  removeProjectMember: (projectId, userId) => current().removeProjectMember(projectId, userId),
+  getUserProfile: (userId) => current().getUserProfile(userId),
 }

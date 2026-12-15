@@ -1,6 +1,7 @@
 import { Link } from 'react-router'
 import type { Project } from '../types/models'
 import Avatar from './Avatar'
+import ProfileLink from './ProfileLink'
 
 const dateFormat = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium' })
 
@@ -36,7 +37,8 @@ export default function ProjectCard({ project, canManage, onEdit, onDelete }: Pr
           <span className="flex min-w-0 items-center gap-2 text-black/70">
             <Avatar name={project.owner.name} color="bg-primary" />
             <span className="min-w-0">
-              <span className="block truncate font-semibold text-black">{project.owner.name}</span>
+              {/* relative: link vlasnika je iznad linka koji pokriva celu karticu */}
+              <ProfileLink user={project.owner} className="relative block truncate font-semibold text-black" />
               {dateFormat.format(new Date(project.createdAt))}
             </span>
           </span>

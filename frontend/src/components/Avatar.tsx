@@ -7,11 +7,22 @@ function initials(name: string) {
     .join('')
 }
 
-export default function Avatar({ name, color = 'bg-charcoal' }: { name: string; color?: string }) {
+const SIZES = {
+  sm: 'h-7 w-7 text-[10px]',
+  lg: 'h-16 w-16 text-xl',
+}
+
+interface AvatarProps {
+  name: string
+  color?: string
+  size?: keyof typeof SIZES
+}
+
+export default function Avatar({ name, color = 'bg-charcoal', size = 'sm' }: AvatarProps) {
   return (
     <span
       title={name}
-      className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white ${color}`}
+      className={`inline-flex shrink-0 items-center justify-center rounded-full font-bold text-white ${SIZES[size]} ${color}`}
     >
       {initials(name)}
     </span>

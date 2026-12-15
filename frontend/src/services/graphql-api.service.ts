@@ -1,5 +1,16 @@
 import { getToken, invalidateToken } from '../auth/token-storage'
-import type { AssignedTask, AuthResponse, Comment, Project, TaskDetails, TaskSummary, User, UserRef } from '../types/models'
+import type {
+  AssignedTask,
+  AuthResponse,
+  Comment,
+  Project,
+  ProjectRole,
+  TaskDetails,
+  TaskSummary,
+  Technology,
+  User,
+  UserRef,
+} from '../types/models'
 import { ApiError } from './api-error'
 import type { ApiService } from './api.service'
 
@@ -46,7 +57,30 @@ interface GqlTaskDetails extends Omit<TaskDetails, 'id' | 'project' | 'assignee'
   comments: GqlComment[]
 }
 
+interface GqlTechnology extends Omit<Technology, 'id'> {
+  id: string
+}
+
+interface GqlProjectTechnology {
+  version: string
+  technology: GqlTechnology
+}
+
+interface GqlProjectMember {
+  role: ProjectRole
+  joinedAt: string
+  user: GqlUserRef
+}
+
+interface GqlMembership {
+  role: ProjectRole
+  joinedAt: string
+  project: { id: string; name: string; technologies: { technology: GqlTechnology }[] }
+}
+
 const toUser = (user: GqlUser): User => ({ ...user, id: Number(user.id) })
+
+const toTechnology = (technology: GqlTechnology): Technology => ({ ...technology, id: Number(technology.id) })
 
 const toUserRef = ({ id, name }: GqlUserRef): UserRef => ({ id: Number(id), name })
 
@@ -64,6 +98,7 @@ const toTaskSummary = (task: GqlTaskSummary): TaskSummary => ({
 
 const USER_FIELDS = 'id name email createdAt'
 const PROJECT_FIELDS = 'id name description createdAt'
+const TECHNOLOGY_FIELDS = 'id name type'
 
 // auth: false za prijavu i registraciju – stari, istekao token bi Spring Security odbio sa 401
 // i pre nego što GraphQL proveri email i lozinku
@@ -192,21 +227,30 @@ export const graphqlApi: ApiService = {
 
   getProjectBoard: async (projectId) => {
     const data = await request<{
-      project: (GqlProject & { owner: GqlUserRef; tasks: GqlTaskSummary[] }) | null
+      project:
+        | (GqlProject & { owner: GqlUserRef; tasks: GqlTaskSummary[]; technologies: GqlProjectTechnology[] })
+        | null
     }>(
       `query ProjectBoard($id: ID!) {
         project(id: $id) {
           ${PROJECT_FIELDS}
           owner { id name }
           tasks { id title status priority assignee { id name } }
+          technologies { version technology { ${TECHNOLOGY_FIELDS} } }
         }
       }`,
       { id: projectId },
     )
     if (!data.project) throw new ApiError(`Project ${projectId} not found`)
+    // Ugnežđene liste se izdvajaju, da ne bi ostale i u objektu projekta
+    const { owner, tasks, technologies, ...project } = data.project
     return {
-      project: toProject(data.project, toUserRef(data.project.owner)),
-      tasks: data.project.tasks.map(toTaskSummary),
+      project: toProject(project, toUserRef(owner)),
+      tasks: tasks.map(toTaskSummary),
+      technologies: technologies.map(({ version, technology }) => ({
+        version,
+        technology: toTechnology(technology),
+      })),
     }
   },
 
@@ -306,5 +350,88 @@ export const graphqlApi: ApiService = {
 
   deleteComment: async (commentId) => {
     await request('mutation DeleteComment($id: ID!) { deleteComment(id: $id) }', { id: commentId })
+  },
+
+  getTechnologies: async () => {
+    const data = await request<{ technologies: GqlTechnology[] }>(
+      `query Technologies { technologies { ${TECHNOLOGY_FIELDS} } }`,
+    )
+    return data.technologies.map(toTechnology)
+  },
+
+  setProjectTechnology: async (projectId, technologyId, version) => {
+    await request(
+      `mutation SetProjectTechnology($projectId: ID!, $technologyId: ID!, $version: String!) {
+        setProjectTechnology(projectId: $projectId, technologyId: $technologyId, version: $version) { version }
+      }`,
+      { projectId, technologyId, version },
+    )
+  },
+
+  removeProjectTechnology: async (projectId, technologyId) => {
+    await request(
+      `mutation RemoveProjectTechnology($projectId: ID!, $technologyId: ID!) {
+        removeProjectTechnology(projectId: $projectId, technologyId: $technologyId)
+      }`,
+      { projectId, technologyId },
+    )
+  },
+
+  getProjectMembers: async (projectId) => {
+    const data = await request<{ project: { members: GqlProjectMember[] } | null }>(
+      `query ProjectMembers($id: ID!) {
+        project(id: $id) { members { role joinedAt user { id name } } }
+      }`,
+      { id: projectId },
+    )
+    if (!data.project) throw new ApiError(`Project ${projectId} not found`)
+    return data.project.members.map((member) => ({ ...member, user: toUserRef(member.user) }))
+  },
+
+  setProjectMember: async (projectId, userId, role) => {
+    await request(
+      `mutation SetProjectMember($projectId: ID!, $userId: ID!, $role: ProjectRole!) {
+        setProjectMember(projectId: $projectId, userId: $userId, role: $role) { role }
+      }`,
+      { projectId, userId, role },
+    )
+  },
+
+  removeProjectMember: async (projectId, userId) => {
+    await request(
+      `mutation RemoveProjectMember($projectId: ID!, $userId: ID!) {
+        removeProjectMember(projectId: $projectId, userId: $userId)
+      }`,
+      { projectId, userId },
+    )
+  },
+
+  getUserProfile: async (userId) => {
+    const data = await request<{ user: (GqlUser & { memberships: GqlMembership[] }) | null }>(
+      `query UserProfile($id: ID!) {
+        user(id: $id) {
+          ${USER_FIELDS}
+          memberships {
+            role joinedAt
+            project { id name technologies { technology { ${TECHNOLOGY_FIELDS} } } }
+          }
+        }
+      }`,
+      { id: userId },
+    )
+    if (!data.user) throw new ApiError(`User ${userId} not found`)
+    const { memberships, ...user } = data.user
+    return {
+      user: toUser(user),
+      memberships: memberships.map(({ role, joinedAt, project }) => ({
+        role,
+        joinedAt,
+        project: {
+          id: Number(project.id),
+          name: project.name,
+          technologies: project.technologies.map(({ technology }) => toTechnology(technology)),
+        },
+      })),
+    }
   },
 }

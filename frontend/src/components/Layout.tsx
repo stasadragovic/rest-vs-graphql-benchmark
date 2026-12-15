@@ -22,6 +22,11 @@ export default function Layout() {
             <NavLink to="/my-tasks" className={navLinkClass}>
               My tasks
             </NavLink>
+            {user && (
+              <NavLink to={`/users/${user.id}`} className={navLinkClass}>
+                Profile
+              </NavLink>
+            )}
           </nav>
           <div className="ml-auto flex items-center gap-4">
             <ApiSwitch />
