@@ -235,6 +235,7 @@ function TaskView({ taskId }: { taskId: number }) {
 
       {editing && (
         <TaskFormDialog
+          projectId={details.project.id}
           task={details}
           onSave={async (input, status) => {
             await api.updateTask(taskId, { ...input, status })

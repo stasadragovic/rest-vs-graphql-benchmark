@@ -6,11 +6,15 @@ import AssigneeFilter, { AssigneeChips } from '../components/AssigneeFilter'
 import Avatar from '../components/Avatar'
 import BoardColumn from '../components/BoardColumn'
 import ErrorMessage from '../components/ErrorMessage'
+import { HERO_BUTTON_CLASS } from '../components/hero'
 import TaskFormDialog from '../components/TaskFormDialog'
+import TeamPanel from '../components/TeamPanel'
+import TechnologiesDialog from '../components/TechnologiesDialog'
+import { compareTechnologies } from '../components/technology'
 import { useApiQuery } from '../hooks/useApiQuery'
 import { useTaskStatusChange } from '../hooks/useTaskStatusChange'
 import { api } from '../services/api.service'
-import { TASK_STATUSES } from '../types/models'
+import { TASK_STATUSES, TECHNOLOGY_TYPE_LABELS } from '../types/models'
 import ErrorPage from './ErrorPage'
 
 export default function BoardPage() {
@@ -35,6 +39,8 @@ function Board({ projectId }: { projectId: number }) {
   const board = useApiQuery(loadBoard)
   const { tasks, moveTask, moveError } = useTaskStatusChange(board.data?.tasks)
   const [creating, setCreating] = useState(false)
+  const [teamOpen, setTeamOpen] = useState(false)
+  const [editingTechnologies, setEditingTechnologies] = useState(false)
 
   // replace: svaki klik u filteru ne pravi novi korak u istoriji browser-a
   function selectAssignees(keys: AssigneeKey[]) {
@@ -64,6 +70,8 @@ function Board({ projectId }: { projectId: number }) {
   }
 
   const { project } = board.data
+  const canManage = project.owner.id === user?.id
+  const technologies = [...board.data.technologies].sort((a, b) => compareTechnologies(a.technology, b.technology))
 
   // Filter radi nad već učitanim zadacima – ne šalje nove zahteve ni u jednom API-ju
   const present = new Set(tasks.map(assigneeKeyOf))
@@ -90,8 +98,36 @@ function Board({ projectId }: { projectId: number }) {
               <Avatar name={project.owner.name} color="bg-primary" />
               Owner: <span className="font-semibold text-white">{project.owner.name}</span>
             </p>
+            <div className="flex flex-wrap items-center gap-2">
+              {technologies.map(({ technology, version }) => (
+                <span
+                  key={technology.id}
+                  title={TECHNOLOGY_TYPE_LABELS[technology.type]}
+                  className="rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-semibold ring-1 ring-white/20"
+                >
+                  {technology.name} <span className="font-normal text-sand">{version}</span>
+                </span>
+              ))}
+              {technologies.length === 0 && <span className="text-xs text-white/60">No technologies yet</span>}
+              {canManage && (
+                <button
+                  type="button"
+                  onClick={() => setEditingTechnologies(true)}
+                  className="rounded-full px-2.5 py-0.5 text-xs font-semibold text-sand ring-1 ring-sand/50 hover:bg-white/10"
+                >
+                  {technologies.length === 0 ? '+ Add' : 'Edit'}
+                </button>
+              )}
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-3 md:justify-end">
+            <button type="button" onClick={() => setTeamOpen(true)} className={`${HERO_BUTTON_CLASS} bg-white/10`}>
+              <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-4 w-4">
+                <circle cx="9" cy="8" r="3.5" />
+                <path strokeLinecap="round" d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5" />
+              </svg>
+              Team
+            </button>
             <AssigneeFilter
               options={assigneeOptions}
               currentUserId={user?.id}
@@ -136,6 +172,7 @@ function Board({ projectId }: { projectId: number }) {
 
       {creating && (
         <TaskFormDialog
+          projectId={projectId}
           task={null}
           onSave={async (input) => {
             await api.createTask(projectId, input)
@@ -143,6 +180,22 @@ function Board({ projectId }: { projectId: number }) {
             board.reload()
           }}
           onClose={() => setCreating(false)}
+        />
+      )}
+      {teamOpen && (
+        <TeamPanel
+          projectId={projectId}
+          ownerId={project.owner.id}
+          canManage={canManage}
+          onClose={() => setTeamOpen(false)}
+        />
+      )}
+      {editingTechnologies && (
+        <TechnologiesDialog
+          projectId={projectId}
+          technologies={board.data.technologies}
+          onChanged={board.reload}
+          onClose={() => setEditingTechnologies(false)}
         />
       )}
     </div>
