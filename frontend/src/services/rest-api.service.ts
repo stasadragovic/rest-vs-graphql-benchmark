@@ -1,5 +1,15 @@
 import { getToken, invalidateToken } from '../auth/token-storage'
-import type { AuthResponse, Project, TaskStatus, TaskSummary, User, UserRef } from '../types/models'
+import type {
+  AuthResponse,
+  Project,
+  ProjectRole,
+  ProjectTechnology,
+  TaskStatus,
+  TaskSummary,
+  Technology,
+  User,
+  UserRef,
+} from '../types/models'
 import { ApiError } from './api-error'
 import type { ApiService } from './api.service'
 
@@ -63,6 +73,19 @@ interface CommentDto {
   createdAt: string
 }
 
+interface ProjectTechnologyDto {
+  projectId: number
+  technologyId: number
+  version: string
+}
+
+interface ProjectMemberDto {
+  projectId: number
+  userId: number
+  role: ProjectRole
+  joinedAt: string
+}
+
 const toUserRef = ({ id, name }: User): UserRef => ({ id, name })
 
 const toTaskSummary = (task: TaskDto, users: Map<number, UserRef>): TaskSummary => ({
@@ -87,6 +110,13 @@ async function getUsersByIds(ids: number[]): Promise<Map<number, UserRef>> {
   if (uniqueIds.length === 0) return new Map()
   const users = await request<User[]>('GET', `/users?ids=${uniqueIds.join(',')}`)
   return new Map(users.map((user) => [user.id, toUserRef(user)]))
+}
+
+async function getTechnologiesByIds(ids: number[]): Promise<Map<number, Technology>> {
+  const uniqueIds = [...new Set(ids)]
+  if (uniqueIds.length === 0) return new Map()
+  const technologies = await request<Technology[]>('GET', `/technologies?ids=${uniqueIds.join(',')}`)
+  return new Map(technologies.map((technology) => [technology.id, technology]))
 }
 
 export const restApi: ApiService = {
@@ -121,17 +151,25 @@ export const restApi: ApiService = {
 
   deleteProject: (id) => request<void>('DELETE', `/projects/${id}`),
 
-  // Projekat i zadaci ne zavise jedan od drugog (paralelno); korisnici zavise od oba
+  // Projekat, zadaci i tehnologije ne zavise jedni od drugih (paralelno);
+  // korisnici i nazivi tehnologija zavise od njih (drugi krug, takođe paralelno)
   getProjectBoard: async (projectId) => {
-    const [project, tasks] = await Promise.all([
+    const [project, tasks, projectTechnologies] = await Promise.all([
       request<ProjectDto>('GET', `/projects/${projectId}`),
       request<TaskDto[]>('GET', `/projects/${projectId}/tasks`),
+      request<ProjectTechnologyDto[]>('GET', `/projects/${projectId}/technologies`),
     ])
     const assigneeIds = tasks.map((task) => task.assigneeId).filter((id) => id !== null)
-    const users = await getUsersByIds([project.ownerId, ...assigneeIds])
+    const [users, technologies] = await Promise.all([
+      getUsersByIds([project.ownerId, ...assigneeIds]),
+      getTechnologiesByIds(projectTechnologies.map((pt) => pt.technologyId)),
+    ])
     return {
       project: toProject(project, users.get(project.ownerId)!),
       tasks: tasks.map((task) => toTaskSummary(task, users)),
+      technologies: projectTechnologies.map(
+        (pt): ProjectTechnology => ({ technology: technologies.get(pt.technologyId)!, version: pt.version }),
+      ),
     }
   },
 
@@ -206,4 +244,61 @@ export const restApi: ApiService = {
   },
 
   deleteComment: (commentId) => request<void>('DELETE', `/comments/${commentId}`),
+
+  getTechnologies: () => request<Technology[]>('GET', '/technologies'),
+
+  setProjectTechnology: async (projectId, technologyId, version) => {
+    await request<ProjectTechnologyDto>('PUT', `/projects/${projectId}/technologies/${technologyId}`, { version })
+  },
+
+  removeProjectTechnology: (projectId, technologyId) =>
+    request<void>('DELETE', `/projects/${projectId}/technologies/${technologyId}`),
+
+  getProjectMembers: async (projectId) => {
+    const members = await request<ProjectMemberDto[]>('GET', `/projects/${projectId}/members`)
+    const users = await getUsersByIds(members.map((member) => member.userId))
+    return members.map((member) => ({
+      user: users.get(member.userId)!,
+      role: member.role,
+      joinedAt: member.joinedAt,
+    }))
+  },
+
+  setProjectMember: async (projectId, userId, role) => {
+    await request<ProjectMemberDto>('PUT', `/projects/${projectId}/members/${userId}`, { role })
+  },
+
+  removeProjectMember: (projectId, userId) => request<void>('DELETE', `/projects/${projectId}/members/${userId}`),
+
+  // Tri kruga: članstva → projekti i njihove tehnologije → nazivi tehnologija
+  getUserProfile: async (userId) => {
+    const [user, memberships] = await Promise.all([
+      request<User>('GET', `/users/${userId}`),
+      request<ProjectMemberDto[]>('GET', `/users/${userId}/memberships`),
+    ])
+    const projectIds = memberships.map((membership) => membership.projectId)
+    const [projects, projectTechnologies]: [ProjectDto[], ProjectTechnologyDto[]] =
+      projectIds.length === 0
+        ? [[], []]
+        : await Promise.all([
+            request<ProjectDto[]>('GET', `/projects?ids=${projectIds.join(',')}`),
+            request<ProjectTechnologyDto[]>('GET', `/project-technologies?projectIds=${projectIds.join(',')}`),
+          ])
+    const technologies = await getTechnologiesByIds(projectTechnologies.map((pt) => pt.technologyId))
+    const projectNames = new Map(projects.map((project) => [project.id, project.name]))
+    return {
+      user,
+      memberships: memberships.map((membership) => ({
+        role: membership.role,
+        joinedAt: membership.joinedAt,
+        project: {
+          id: membership.projectId,
+          name: projectNames.get(membership.projectId)!,
+          technologies: projectTechnologies
+            .filter((pt) => pt.projectId === membership.projectId)
+            .map((pt) => technologies.get(pt.technologyId)!),
+        },
+      })),
+    }
+  },
 }
