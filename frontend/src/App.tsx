@@ -6,6 +6,7 @@ import BoardPage from './pages/BoardPage'
 import ErrorPage from './pages/ErrorPage'
 import LoginPage from './pages/LoginPage'
 import MyTasksPage from './pages/MyTasksPage'
+import ProfilePage from './pages/ProfilePage'
 import ProjectsPage from './pages/ProjectsPage'
 import RegisterPage from './pages/RegisterPage'
 import TaskPage from './pages/TaskPage'
@@ -29,6 +30,7 @@ const router = createBrowserRouter([
               { path: 'projects/:projectId', element: <BoardPage /> },
               { path: 'tasks/:taskId', element: <TaskPage /> },
               { path: 'my-tasks', element: <MyTasksPage /> },
+              { path: 'users/:userId', element: <ProfilePage /> },
               { path: '*', element: <ErrorPage /> },
             ],
           },

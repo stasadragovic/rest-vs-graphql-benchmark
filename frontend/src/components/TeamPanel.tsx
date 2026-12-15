@@ -7,6 +7,8 @@ import Avatar from './Avatar'
 import ConfirmDialog from './ConfirmDialog'
 import ErrorMessage from './ErrorMessage'
 import { compareByName, joinedFormat } from './member'
+import ProfileLink from './ProfileLink'
+import RoleBadge from './RoleBadge'
 
 const SELECT_CLASS =
   'rounded-md border border-muted bg-white px-2 py-1.5 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/30'
@@ -87,7 +89,7 @@ export default function TeamPanel({ projectId, ownerId, canManage, onClose }: Te
                   <Avatar name={member.user.name} color={isOwner(member) ? 'bg-primary' : 'bg-charcoal'} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-semibold">
-                      {member.user.name}
+                      <ProfileLink user={member.user} />
                       {isOwner(member) && <span className="ml-1.5 text-xs font-normal text-black/50">· Owner</span>}
                     </span>
                     <span className="text-xs text-black/50">Joined {joinedFormat.format(new Date(member.joinedAt))}</span>
@@ -140,18 +142,6 @@ export default function TeamPanel({ projectId, ownerId, canManage, onClose }: Te
         />
       )}
     </>
-  )
-}
-
-function RoleBadge({ role }: { role: ProjectRole }) {
-  return (
-    <span
-      className={`rounded-md px-2 py-0.5 text-xs font-bold ${
-        role === 'MANAGER' ? 'bg-primary-light text-primary-dark' : 'bg-muted-light text-charcoal'
-      }`}
-    >
-      {ROLE_LABELS[role]}
-    </span>
   )
 }
 

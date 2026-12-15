@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { errorMessage } from '../services/api-error'
 import type { Comment } from '../types/models'
 import Avatar from './Avatar'
+import ProfileLink from './ProfileLink'
 import ErrorMessage from './ErrorMessage'
 
 const dateTimeFormat = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
@@ -45,7 +46,7 @@ export default function CommentItem({ comment, isAuthor, onUpdate, onDelete }: C
       <div className="min-w-0 flex-1 space-y-2 rounded-lg bg-muted-light/60 px-4 py-3">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs">
           <span>
-            <span className="font-semibold text-black">{comment.author.name}</span>
+            <ProfileLink user={comment.author} className="font-semibold text-black" />
             <span className="ml-2 text-black/50">{dateTimeFormat.format(new Date(comment.createdAt))}</span>
           </span>
           {isAuthor && !editing && (

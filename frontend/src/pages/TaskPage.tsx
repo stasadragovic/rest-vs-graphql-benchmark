@@ -2,6 +2,7 @@ import { useCallback, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useAuth } from '../auth/useAuth'
 import Avatar from '../components/Avatar'
+import ProfileLink from '../components/ProfileLink'
 import CommentItem from '../components/CommentItem'
 import ConfirmDialog from '../components/ConfirmDialog'
 import ErrorMessage from '../components/ErrorMessage'
@@ -213,7 +214,7 @@ function TaskView({ taskId }: { taskId: number }) {
               {details.assignee ? (
                 <span className="flex items-center gap-2">
                   <Avatar name={details.assignee.name} />
-                  {details.assignee.name}
+                  <ProfileLink user={details.assignee} />
                 </span>
               ) : (
                 <span className="text-black/50 italic">Unassigned</span>

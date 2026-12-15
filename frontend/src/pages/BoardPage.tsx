@@ -7,6 +7,7 @@ import Avatar from '../components/Avatar'
 import BoardColumn from '../components/BoardColumn'
 import ErrorMessage from '../components/ErrorMessage'
 import { HERO_BUTTON_CLASS } from '../components/hero'
+import ProfileLink from '../components/ProfileLink'
 import TaskFormDialog from '../components/TaskFormDialog'
 import TeamPanel from '../components/TeamPanel'
 import TechnologiesDialog from '../components/TechnologiesDialog'
@@ -96,7 +97,7 @@ function Board({ projectId }: { projectId: number }) {
             {project.description && <p className="max-w-3xl text-sm text-white/75">{project.description}</p>}
             <p className="flex items-center gap-2 text-sm text-sand">
               <Avatar name={project.owner.name} color="bg-primary" />
-              Owner: <span className="font-semibold text-white">{project.owner.name}</span>
+              Owner: <ProfileLink user={project.owner} className="font-semibold text-white" />
             </p>
             <div className="flex flex-wrap items-center gap-2">
               {technologies.map(({ technology, version }) => (
