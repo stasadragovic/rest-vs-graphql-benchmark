@@ -164,6 +164,78 @@ abstract class ApiEqualityTests {
         assertSameData(rest, graphql);
     }
 
+    // IP4 S1 preko batch endpoint-a: projekat → zadaci → komentari svih zadataka jednim pozivom → korisnici
+    @Test
+    void projectTreeWithBatchEndpoints() throws Exception {
+        ObjectNode rest = (ObjectNode) rest("/api/projects/1");
+        ArrayNode tasks = (ArrayNode) rest("/api/projects/1/tasks");
+        rest.set("tasks", tasks);
+        JsonNode allComments = rest("/api/comments?taskIds=" + joinIds(tasks));
+        Map<String, ArrayNode> comments = groupBy(allComments, "taskId");
+
+        Set<String> userIds = new LinkedHashSet<>();
+        for (JsonNode task : tasks) {
+            ArrayNode taskComments = comments.getOrDefault(id(task), JSON.createArrayNode());
+            ((ObjectNode) task).set("comments", taskComments);
+            if (!task.get("assigneeId").isNull()) {
+                userIds.add(task.get("assigneeId").asString());
+            }
+            taskComments.forEach(c -> userIds.add(c.get("authorId").asString()));
+        }
+        Map<String, JsonNode> users = users(userIds);
+        for (JsonNode task : tasks) {
+            JsonNode assigneeId = task.get("assigneeId");
+            ((ObjectNode) task).set("assignee", assigneeId.isNull() ? NullNode.instance : users.get(assigneeId.asString()));
+            task.get("comments").forEach(c -> ((ObjectNode) c).set("author", users.get(c.get("authorId").asString())));
+        }
+
+        JsonNode graphql = graphql("""
+                { project(id: 1) {
+                    %1$s owner { id }
+                    tasks { %2$s project { id } assignee { %4$s }
+                        comments { %3$s task { id } author { %4$s } } } } }
+                """.formatted(PROJECT, TASK, COMMENT, USER)).get("project");
+
+        assertThat(allComments).isNotEmpty();
+        assertSameData(rest, graphql);
+    }
+
+    // IP4 SN: projects(limit: N) sa zadacima; REST: projekti → zadaci svih projekata jednim pozivom → korisnici
+    @ParameterizedTest(name = "limit {0}")
+    @ValueSource(ints = {10, 100})
+    void projectsWithTasksWithBatchEndpoints(int limit) throws Exception {
+        ArrayNode projects = (ArrayNode) rest("/api/projects?limit=" + limit);
+        Map<String, ArrayNode> tasks = groupBy(rest("/api/tasks?projectIds=" + joinIds(projects)), "projectId");
+
+        Set<String> userIds = new LinkedHashSet<>();
+        for (JsonNode project : projects) {
+            ArrayNode projectTasks = tasks.getOrDefault(id(project), JSON.createArrayNode());
+            ((ObjectNode) project).set("tasks", projectTasks);
+            userIds.add(project.get("ownerId").asString());
+            for (JsonNode task : projectTasks) {
+                if (!task.get("assigneeId").isNull()) {
+                    userIds.add(task.get("assigneeId").asString());
+                }
+            }
+        }
+        Map<String, JsonNode> users = users(userIds);
+        for (JsonNode project : projects) {
+            ((ObjectNode) project).set("owner", users.get(project.get("ownerId").asString()));
+            for (JsonNode task : project.get("tasks")) {
+                JsonNode assigneeId = task.get("assigneeId");
+                ((ObjectNode) task).set("assignee", assigneeId.isNull() ? NullNode.instance : users.get(assigneeId.asString()));
+            }
+        }
+
+        JsonNode graphql = graphql("""
+                { projects(limit: %1$d) { %2$s owner { %4$s }
+                    tasks { %3$s project { id } assignee { %4$s } } } }
+                """.formatted(limit, PROJECT, TASK, USER)).get("projects");
+
+        assertThat(projects).hasSize(limit);
+        assertSameData(projects, graphql);
+    }
+
     @Test
     void userWithTasksAndProjects() throws Exception {
         ObjectNode rest = (ObjectNode) rest("/api/users/7");
@@ -398,6 +470,17 @@ abstract class ApiEqualityTests {
 
     private static String id(JsonNode node) {
         return node.get("id").asString();
+    }
+
+    private static String joinIds(JsonNode nodes) {
+        return nodes.valueStream().map(ApiEqualityTests::id).collect(Collectors.joining(","));
+    }
+
+    // Ravnu listu iz batch endpoint-a deli po roditelju; redosled unutar grupe ostaje kao u odgovoru
+    private static Map<String, ArrayNode> groupBy(JsonNode nodes, String field) {
+        Map<String, ArrayNode> groups = new HashMap<>();
+        nodes.forEach(node -> groups.computeIfAbsent(node.get(field).asString(), key -> JSON.createArrayNode()).add(node));
+        return groups;
     }
 
     // STRICT: isti redosled u listama i nijedno polje viška ni manjka

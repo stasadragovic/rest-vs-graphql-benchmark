@@ -101,6 +101,12 @@ public class RestApiController {
         return taskService.findByProject(id);
     }
 
+    // Zadaci više projekata jednim pozivom, isti razlog kao /project-technologies
+    @GetMapping("/tasks")
+    public List<TaskDto> getTasksOfProjects(@RequestParam List<Long> projectIds) {
+        return taskService.findAllByProjects(projectIds);
+    }
+
     @GetMapping("/tasks/{id}")
     public TaskDto getTask(@PathVariable Long id) {
         return taskService.findById(id).orElseThrow(() -> new NotFoundException("Task", id));
@@ -109,6 +115,12 @@ public class RestApiController {
     @GetMapping("/tasks/{id}/comments")
     public List<CommentDto> getTaskComments(@PathVariable Long id) {
         return commentService.findByTask(id);
+    }
+
+    // Komentari više zadataka jednim pozivom
+    @GetMapping("/comments")
+    public List<CommentDto> getCommentsOfTasks(@RequestParam List<Long> taskIds) {
+        return commentService.findAllByTasks(taskIds);
     }
 
     @GetMapping("/users")
