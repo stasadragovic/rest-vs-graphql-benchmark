@@ -19,6 +19,13 @@ jobs:
           java-version: '21'
           cache: maven
 
+      # Docker Hub ograničava anonimna preuzimanja sa deljenih GitHub runnera (429 Too Many Requests),
+      # pa se isti zvanični image uzima sa Google-ovog mirror-a; compose ga onda nalazi lokalno
+      - name: Pull PostgreSQL image
+        run: |
+          docker pull mirror.gcr.io/library/postgres:17
+          docker tag mirror.gcr.io/library/postgres:17 postgres:17
+
       - name: Start database
         run: docker compose up -d --wait
 

@@ -55,9 +55,15 @@ public class TaskService {
                 .toList();
     }
 
-    public Map<Long, List<TaskDto>> findByProjects(Collection<Long> projectIds) {
+    // Ravna lista za REST batch endpoint, sortirana po id-ju zadatka
+    public List<TaskDto> findAllByProjects(Collection<Long> projectIds) {
         return taskRepository.findByProjectIdInOrderByIdAsc(projectIds).stream()
                 .map(TaskDto::from)
+                .toList();
+    }
+
+    public Map<Long, List<TaskDto>> findByProjects(Collection<Long> projectIds) {
+        return findAllByProjects(projectIds).stream()
                 .collect(Collectors.groupingBy(TaskDto::projectId));
     }
 

@@ -35,9 +35,15 @@ public class CommentService {
                 .toList();
     }
 
-    public Map<Long, List<CommentDto>> findByTasks(Collection<Long> taskIds) {
+    // Ravna lista za REST batch endpoint, sortirana po id-ju komentara
+    public List<CommentDto> findAllByTasks(Collection<Long> taskIds) {
         return commentRepository.findByTaskIdInOrderByIdAsc(taskIds).stream()
                 .map(CommentDto::from)
+                .toList();
+    }
+
+    public Map<Long, List<CommentDto>> findByTasks(Collection<Long> taskIds) {
+        return findAllByTasks(taskIds).stream()
                 .collect(Collectors.groupingBy(CommentDto::taskId));
     }
 
