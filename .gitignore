@@ -14,4 +14,6 @@ Thumbs.db
 
 # Rezultati merenja
 *.jtl
-performance-tests/results/
+performance-tests/results/*
+!performance-tests/results/summary.csv
+!performance-tests/results/sql-counts.csv

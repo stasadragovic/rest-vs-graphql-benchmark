@@ -1,0 +1,2756 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- GENERISANO skriptom build-plans.mjs – ne menjati ručno -->
+<jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3">
+<hashTree>
+<TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="IP4 batching">
+  <elementProp name="TestPlan.user_defined_variables" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</TestPlan>
+<hashTree>
+<ConfigTestElement guiclass="HttpDefaultsGui" testclass="ConfigTestElement" testname="HTTP Request Defaults">
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+  <stringProp name="HTTPSampler.domain">${__P(host,localhost)}</stringProp>
+  <stringProp name="HTTPSampler.port">${__P(port,8080)}</stringProp>
+  <stringProp name="HTTPSampler.protocol">http</stringProp>
+  <stringProp name="HTTPSampler.implementation">HttpClient4</stringProp>
+  <stringProp name="HTTPSampler.connect_timeout">5000</stringProp>
+  <stringProp name="HTTPSampler.response_timeout">60000</stringProp>
+</ConfigTestElement>
+<hashTree/>
+<HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Authorization">
+  <collectionProp name="HeaderManager.headers">
+    <elementProp name="" elementType="Header"><stringProp name="Header.name">Authorization</stringProp><stringProp name="Header.value">Bearer ${token}</stringProp></elementProp>
+  </collectionProp>
+</HeaderManager>
+<hashTree/>
+<SetupThreadGroup guiclass="SetupThreadGroupGui" testclass="SetupThreadGroup" testname="setUp">
+  <stringProp name="ThreadGroup.on_sample_error">stoptest</stringProp>
+  <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController">
+    <stringProp name="LoopController.loops">1</stringProp>
+    <boolProp name="LoopController.continue_forever">false</boolProp>
+  </elementProp>
+  <stringProp name="ThreadGroup.num_threads">1</stringProp>
+  <stringProp name="ThreadGroup.ramp_time">0</stringProp>
+</SetupThreadGroup>
+<hashTree>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-load">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">new File(props.get("tokens")).readLines().drop(1).findAll { it.trim() }.each { line -&gt;
+    def (index, userId, token) = line.split(",")
+    props.put("token_" + index, token)
+}
+def queries = props.get("queries")
+def bodies = [
+    "S1_needed": ["S1", "ip4-S1.graphql", [id: 1]],
+    "S10_needed": ["SN", "ip4-SN.graphql", [limit: 10]],
+    "S50_needed": ["SN", "ip4-SN.graphql", [limit: 50]],
+    "S100_needed": ["SN", "ip4-SN.graphql", [limit: 100]]
+]
+bodies.each { key, b -&gt;
+    def query = new File(queries, b[1]).text
+    props.put("body_" + key, groovy.json.JsonOutput.toJson([operationName: b[0], query: query, variables: b[2]]))
+}
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+</hashTree>
+<ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="VU">
+  <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
+  <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController">
+    <stringProp name="LoopController.loops">${__P(loops,-1)}</stringProp>
+    <boolProp name="LoopController.continue_forever">false</boolProp>
+  </elementProp>
+  <stringProp name="ThreadGroup.num_threads">${__P(users,1)}</stringProp>
+  <stringProp name="ThreadGroup.ramp_time">${__P(rampup,0)}</stringProp>
+  <boolProp name="ThreadGroup.scheduler">true</boolProp>
+  <stringProp name="ThreadGroup.duration">${__P(duration,10)}</stringProp>
+  <stringProp name="ThreadGroup.delay">0</stringProp>
+  <boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp>
+</ThreadGroup>
+<hashTree>
+<SwitchController guiclass="SwitchControllerGui" testclass="SwitchController" testname="case">
+  <stringProp name="SwitchController.value">${__P(case)}</stringProp>
+</SwitchController>
+<hashTree>
+<GenericController guiclass="LogicControllerGui" testclass="GenericController" testname="default"/>
+<hashTree>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-unknown-case">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">log.error("Nepoznat case: " + props.get("case"))
+SampleResult.setSuccessful(false)
+ctx.getEngine().stopTest()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+</hashTree>
+<GenericController guiclass="LogicControllerGui" testclass="GenericController" testname="S1|rest-naive"/>
+<hashTree>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-start">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.put("flow_id", ctx.getThreadNum() + "-" + vars.getIteration())
+if (vars.get("token") == null) {
+    int user = ctx.getThreadNum() % 50 + 1
+    vars.put("token", props.get("token_" + user))
+}
+vars.putObject("bodies", new java.util.concurrent.ConcurrentLinkedQueue())
+def gqlKey = "body_" + props.get("scenario") + "_" + props.get("fields")
+if (props.get(gqlKey) != null) vars.put("gqlBody", props.get(gqlKey))
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-prep 1-roots">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">def queue = vars.getObject("bodies")
+def all = queue.collect { it }
+queue.clear()
+(1..6).each { vars.put("p" + it + "_n", "0") }
+vars.remove("s_path")
+def slurper = new groovy.json.JsonSlurper()
+def body = { String label -&gt; def b = all.find { it[0] == label }; b == null ? null : slurper.parseText(b[1]) }
+def bodies = { String label -&gt; all.findAll { it[0] == label }.collect { slurper.parseText(it[1]) } }
+def paths = []
+String single = null
+paths &lt;&lt; ["1-roots/project", "/api/projects/1"]
+paths &lt;&lt; ["1-roots/tasks", "/api/projects/1/tasks"]
+if (single != null) vars.put("s_path", single)
+paths.eachWithIndex { p, i -&gt;
+    int b = i % 6 + 1
+    int j = i.intdiv(6)
+    vars.put("n" + b + "_" + j, p[0])
+    vars.put("p" + b + "_" + j, p[1])
+    vars.put("p" + b + "_n", String.valueOf(j + 1))
+}
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<com.blazemeter.jmeter.controller.ParallelSampler guiclass="com.blazemeter.jmeter.controller.ParallelControllerGui" testclass="com.blazemeter.jmeter.controller.ParallelSampler" testname="1-roots">
+  <boolProp name="PARENT_SAMPLE">true</boolProp>
+  <boolProp name="LIMIT_MAX_THREAD_NUMBER">true</boolProp>
+  <intProp name="MAX_THREAD_NUMBER">6</intProp>
+</com.blazemeter.jmeter.controller.ParallelSampler>
+<hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp1">
+  <stringProp name="LoopController.loops">${p1_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n1_${__jm__Lp1__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p1_${__jm__Lp1__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp2">
+  <stringProp name="LoopController.loops">${p2_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n2_${__jm__Lp2__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p2_${__jm__Lp2__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp3">
+  <stringProp name="LoopController.loops">${p3_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n3_${__jm__Lp3__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p3_${__jm__Lp3__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp4">
+  <stringProp name="LoopController.loops">${p4_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n4_${__jm__Lp4__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p4_${__jm__Lp4__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp5">
+  <stringProp name="LoopController.loops">${p5_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n5_${__jm__Lp5__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p5_${__jm__Lp5__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp6">
+  <stringProp name="LoopController.loops">${p6_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n6_${__jm__Lp6__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p6_${__jm__Lp6__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+</hashTree>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-prep 2-comments">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">def queue = vars.getObject("bodies")
+def all = queue.collect { it }
+queue.clear()
+(1..6).each { vars.put("p" + it + "_n", "0") }
+vars.remove("s_path")
+def slurper = new groovy.json.JsonSlurper()
+def body = { String label -&gt; def b = all.find { it[0] == label }; b == null ? null : slurper.parseText(b[1]) }
+def bodies = { String label -&gt; all.findAll { it[0] == label }.collect { slurper.parseText(it[1]) } }
+def paths = []
+String single = null
+def tasks = body("1-roots/tasks")
+vars.putObject("s1_tasks", tasks)
+def taskIds = tasks.collect { it.id }
+taskIds.each { paths &lt;&lt; ["2-comments/item", "/api/tasks/" + it + "/comments"] }
+if (single != null) vars.put("s_path", single)
+paths.eachWithIndex { p, i -&gt;
+    int b = i % 6 + 1
+    int j = i.intdiv(6)
+    vars.put("n" + b + "_" + j, p[0])
+    vars.put("p" + b + "_" + j, p[1])
+    vars.put("p" + b + "_n", String.valueOf(j + 1))
+}
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<com.blazemeter.jmeter.controller.ParallelSampler guiclass="com.blazemeter.jmeter.controller.ParallelControllerGui" testclass="com.blazemeter.jmeter.controller.ParallelSampler" testname="2-comments">
+  <boolProp name="PARENT_SAMPLE">true</boolProp>
+  <boolProp name="LIMIT_MAX_THREAD_NUMBER">true</boolProp>
+  <intProp name="MAX_THREAD_NUMBER">6</intProp>
+</com.blazemeter.jmeter.controller.ParallelSampler>
+<hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp1">
+  <stringProp name="LoopController.loops">${p1_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n1_${__jm__Lp1__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p1_${__jm__Lp1__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp2">
+  <stringProp name="LoopController.loops">${p2_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n2_${__jm__Lp2__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p2_${__jm__Lp2__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp3">
+  <stringProp name="LoopController.loops">${p3_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n3_${__jm__Lp3__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p3_${__jm__Lp3__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp4">
+  <stringProp name="LoopController.loops">${p4_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n4_${__jm__Lp4__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p4_${__jm__Lp4__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp5">
+  <stringProp name="LoopController.loops">${p5_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n5_${__jm__Lp5__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p5_${__jm__Lp5__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp6">
+  <stringProp name="LoopController.loops">${p6_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n6_${__jm__Lp6__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p6_${__jm__Lp6__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+</hashTree>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-prep 3-users">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">def queue = vars.getObject("bodies")
+def all = queue.collect { it }
+queue.clear()
+(1..6).each { vars.put("p" + it + "_n", "0") }
+vars.remove("s_path")
+def slurper = new groovy.json.JsonSlurper()
+def body = { String label -&gt; def b = all.find { it[0] == label }; b == null ? null : slurper.parseText(b[1]) }
+def bodies = { String label -&gt; all.findAll { it[0] == label }.collect { slurper.parseText(it[1]) } }
+def paths = []
+String single = null
+
+def users = new LinkedHashSet()
+vars.getObject("s1_tasks").each { if (it.assigneeId != null) users &lt;&lt; it.assigneeId }
+bodies("2-comments/item").flatten().each { users &lt;&lt; it.authorId }
+users.each { paths &lt;&lt; ["3-users/item", "/api/users/" + it] }
+if (single != null) vars.put("s_path", single)
+paths.eachWithIndex { p, i -&gt;
+    int b = i % 6 + 1
+    int j = i.intdiv(6)
+    vars.put("n" + b + "_" + j, p[0])
+    vars.put("p" + b + "_" + j, p[1])
+    vars.put("p" + b + "_n", String.valueOf(j + 1))
+}
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<com.blazemeter.jmeter.controller.ParallelSampler guiclass="com.blazemeter.jmeter.controller.ParallelControllerGui" testclass="com.blazemeter.jmeter.controller.ParallelSampler" testname="3-users">
+  <boolProp name="PARENT_SAMPLE">true</boolProp>
+  <boolProp name="LIMIT_MAX_THREAD_NUMBER">true</boolProp>
+  <intProp name="MAX_THREAD_NUMBER">6</intProp>
+</com.blazemeter.jmeter.controller.ParallelSampler>
+<hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp1">
+  <stringProp name="LoopController.loops">${p1_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n1_${__jm__Lp1__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p1_${__jm__Lp1__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp2">
+  <stringProp name="LoopController.loops">${p2_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n2_${__jm__Lp2__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p2_${__jm__Lp2__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp3">
+  <stringProp name="LoopController.loops">${p3_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n3_${__jm__Lp3__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p3_${__jm__Lp3__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp4">
+  <stringProp name="LoopController.loops">${p4_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n4_${__jm__Lp4__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p4_${__jm__Lp4__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp5">
+  <stringProp name="LoopController.loops">${p5_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n5_${__jm__Lp5__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p5_${__jm__Lp5__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp6">
+  <stringProp name="LoopController.loops">${p6_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n6_${__jm__Lp6__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p6_${__jm__Lp6__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+
+</hashTree>
+</hashTree>
+</hashTree>
+</hashTree>
+<GenericController guiclass="LogicControllerGui" testclass="GenericController" testname="S10|rest-naive"/>
+<hashTree>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-start">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.put("flow_id", ctx.getThreadNum() + "-" + vars.getIteration())
+if (vars.get("token") == null) {
+    int user = ctx.getThreadNum() % 50 + 1
+    vars.put("token", props.get("token_" + user))
+}
+vars.putObject("bodies", new java.util.concurrent.ConcurrentLinkedQueue())
+def gqlKey = "body_" + props.get("scenario") + "_" + props.get("fields")
+if (props.get(gqlKey) != null) vars.put("gqlBody", props.get(gqlKey))
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-prep 1-projects">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">def queue = vars.getObject("bodies")
+def all = queue.collect { it }
+queue.clear()
+(1..6).each { vars.put("p" + it + "_n", "0") }
+vars.remove("s_path")
+def slurper = new groovy.json.JsonSlurper()
+def body = { String label -&gt; def b = all.find { it[0] == label }; b == null ? null : slurper.parseText(b[1]) }
+def bodies = { String label -&gt; all.findAll { it[0] == label }.collect { slurper.parseText(it[1]) } }
+def paths = []
+String single = null
+single = "/api/projects?limit=10"
+if (single != null) vars.put("s_path", single)
+paths.eachWithIndex { p, i -&gt;
+    int b = i % 6 + 1
+    int j = i.intdiv(6)
+    vars.put("n" + b + "_" + j, p[0])
+    vars.put("p" + b + "_" + j, p[1])
+    vars.put("p" + b + "_n", String.valueOf(j + 1))
+}
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="1-projects">
+  <stringProp name="HTTPSampler.path">${s_path}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-prep 2-tasks">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">def queue = vars.getObject("bodies")
+def all = queue.collect { it }
+queue.clear()
+(1..6).each { vars.put("p" + it + "_n", "0") }
+vars.remove("s_path")
+def slurper = new groovy.json.JsonSlurper()
+def body = { String label -&gt; def b = all.find { it[0] == label }; b == null ? null : slurper.parseText(b[1]) }
+def bodies = { String label -&gt; all.findAll { it[0] == label }.collect { slurper.parseText(it[1]) } }
+def paths = []
+String single = null
+
+def projects = body("1-projects")
+vars.putObject("sn_owners", projects.collect { it.ownerId })
+projects.each { paths &lt;&lt; ["2-tasks/item", "/api/projects/" + it.id + "/tasks"] }
+if (single != null) vars.put("s_path", single)
+paths.eachWithIndex { p, i -&gt;
+    int b = i % 6 + 1
+    int j = i.intdiv(6)
+    vars.put("n" + b + "_" + j, p[0])
+    vars.put("p" + b + "_" + j, p[1])
+    vars.put("p" + b + "_n", String.valueOf(j + 1))
+}
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<com.blazemeter.jmeter.controller.ParallelSampler guiclass="com.blazemeter.jmeter.controller.ParallelControllerGui" testclass="com.blazemeter.jmeter.controller.ParallelSampler" testname="2-tasks">
+  <boolProp name="PARENT_SAMPLE">true</boolProp>
+  <boolProp name="LIMIT_MAX_THREAD_NUMBER">true</boolProp>
+  <intProp name="MAX_THREAD_NUMBER">6</intProp>
+</com.blazemeter.jmeter.controller.ParallelSampler>
+<hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp1">
+  <stringProp name="LoopController.loops">${p1_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n1_${__jm__Lp1__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p1_${__jm__Lp1__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp2">
+  <stringProp name="LoopController.loops">${p2_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n2_${__jm__Lp2__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p2_${__jm__Lp2__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp3">
+  <stringProp name="LoopController.loops">${p3_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n3_${__jm__Lp3__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p3_${__jm__Lp3__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp4">
+  <stringProp name="LoopController.loops">${p4_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n4_${__jm__Lp4__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p4_${__jm__Lp4__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp5">
+  <stringProp name="LoopController.loops">${p5_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n5_${__jm__Lp5__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p5_${__jm__Lp5__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp6">
+  <stringProp name="LoopController.loops">${p6_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n6_${__jm__Lp6__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p6_${__jm__Lp6__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+</hashTree>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-prep 3-users">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">def queue = vars.getObject("bodies")
+def all = queue.collect { it }
+queue.clear()
+(1..6).each { vars.put("p" + it + "_n", "0") }
+vars.remove("s_path")
+def slurper = new groovy.json.JsonSlurper()
+def body = { String label -&gt; def b = all.find { it[0] == label }; b == null ? null : slurper.parseText(b[1]) }
+def bodies = { String label -&gt; all.findAll { it[0] == label }.collect { slurper.parseText(it[1]) } }
+def paths = []
+String single = null
+
+def users = new LinkedHashSet(vars.getObject("sn_owners"))
+bodies("2-tasks/item").each { list -&gt; list.each { if (it.assigneeId != null) users &lt;&lt; it.assigneeId } }
+users.each { paths &lt;&lt; ["3-users/item", "/api/users/" + it] }
+if (single != null) vars.put("s_path", single)
+paths.eachWithIndex { p, i -&gt;
+    int b = i % 6 + 1
+    int j = i.intdiv(6)
+    vars.put("n" + b + "_" + j, p[0])
+    vars.put("p" + b + "_" + j, p[1])
+    vars.put("p" + b + "_n", String.valueOf(j + 1))
+}
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<com.blazemeter.jmeter.controller.ParallelSampler guiclass="com.blazemeter.jmeter.controller.ParallelControllerGui" testclass="com.blazemeter.jmeter.controller.ParallelSampler" testname="3-users">
+  <boolProp name="PARENT_SAMPLE">true</boolProp>
+  <boolProp name="LIMIT_MAX_THREAD_NUMBER">true</boolProp>
+  <intProp name="MAX_THREAD_NUMBER">6</intProp>
+</com.blazemeter.jmeter.controller.ParallelSampler>
+<hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp1">
+  <stringProp name="LoopController.loops">${p1_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n1_${__jm__Lp1__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p1_${__jm__Lp1__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp2">
+  <stringProp name="LoopController.loops">${p2_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n2_${__jm__Lp2__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p2_${__jm__Lp2__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp3">
+  <stringProp name="LoopController.loops">${p3_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n3_${__jm__Lp3__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p3_${__jm__Lp3__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp4">
+  <stringProp name="LoopController.loops">${p4_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n4_${__jm__Lp4__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p4_${__jm__Lp4__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp5">
+  <stringProp name="LoopController.loops">${p5_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n5_${__jm__Lp5__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p5_${__jm__Lp5__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp6">
+  <stringProp name="LoopController.loops">${p6_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n6_${__jm__Lp6__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p6_${__jm__Lp6__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+
+</hashTree>
+</hashTree>
+</hashTree>
+</hashTree>
+<GenericController guiclass="LogicControllerGui" testclass="GenericController" testname="S50|rest-naive"/>
+<hashTree>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-start">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.put("flow_id", ctx.getThreadNum() + "-" + vars.getIteration())
+if (vars.get("token") == null) {
+    int user = ctx.getThreadNum() % 50 + 1
+    vars.put("token", props.get("token_" + user))
+}
+vars.putObject("bodies", new java.util.concurrent.ConcurrentLinkedQueue())
+def gqlKey = "body_" + props.get("scenario") + "_" + props.get("fields")
+if (props.get(gqlKey) != null) vars.put("gqlBody", props.get(gqlKey))
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-prep 1-projects">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">def queue = vars.getObject("bodies")
+def all = queue.collect { it }
+queue.clear()
+(1..6).each { vars.put("p" + it + "_n", "0") }
+vars.remove("s_path")
+def slurper = new groovy.json.JsonSlurper()
+def body = { String label -&gt; def b = all.find { it[0] == label }; b == null ? null : slurper.parseText(b[1]) }
+def bodies = { String label -&gt; all.findAll { it[0] == label }.collect { slurper.parseText(it[1]) } }
+def paths = []
+String single = null
+single = "/api/projects?limit=50"
+if (single != null) vars.put("s_path", single)
+paths.eachWithIndex { p, i -&gt;
+    int b = i % 6 + 1
+    int j = i.intdiv(6)
+    vars.put("n" + b + "_" + j, p[0])
+    vars.put("p" + b + "_" + j, p[1])
+    vars.put("p" + b + "_n", String.valueOf(j + 1))
+}
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="1-projects">
+  <stringProp name="HTTPSampler.path">${s_path}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-prep 2-tasks">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">def queue = vars.getObject("bodies")
+def all = queue.collect { it }
+queue.clear()
+(1..6).each { vars.put("p" + it + "_n", "0") }
+vars.remove("s_path")
+def slurper = new groovy.json.JsonSlurper()
+def body = { String label -&gt; def b = all.find { it[0] == label }; b == null ? null : slurper.parseText(b[1]) }
+def bodies = { String label -&gt; all.findAll { it[0] == label }.collect { slurper.parseText(it[1]) } }
+def paths = []
+String single = null
+
+def projects = body("1-projects")
+vars.putObject("sn_owners", projects.collect { it.ownerId })
+projects.each { paths &lt;&lt; ["2-tasks/item", "/api/projects/" + it.id + "/tasks"] }
+if (single != null) vars.put("s_path", single)
+paths.eachWithIndex { p, i -&gt;
+    int b = i % 6 + 1
+    int j = i.intdiv(6)
+    vars.put("n" + b + "_" + j, p[0])
+    vars.put("p" + b + "_" + j, p[1])
+    vars.put("p" + b + "_n", String.valueOf(j + 1))
+}
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<com.blazemeter.jmeter.controller.ParallelSampler guiclass="com.blazemeter.jmeter.controller.ParallelControllerGui" testclass="com.blazemeter.jmeter.controller.ParallelSampler" testname="2-tasks">
+  <boolProp name="PARENT_SAMPLE">true</boolProp>
+  <boolProp name="LIMIT_MAX_THREAD_NUMBER">true</boolProp>
+  <intProp name="MAX_THREAD_NUMBER">6</intProp>
+</com.blazemeter.jmeter.controller.ParallelSampler>
+<hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp1">
+  <stringProp name="LoopController.loops">${p1_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n1_${__jm__Lp1__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p1_${__jm__Lp1__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp2">
+  <stringProp name="LoopController.loops">${p2_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n2_${__jm__Lp2__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p2_${__jm__Lp2__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp3">
+  <stringProp name="LoopController.loops">${p3_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n3_${__jm__Lp3__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p3_${__jm__Lp3__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp4">
+  <stringProp name="LoopController.loops">${p4_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n4_${__jm__Lp4__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p4_${__jm__Lp4__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp5">
+  <stringProp name="LoopController.loops">${p5_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n5_${__jm__Lp5__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p5_${__jm__Lp5__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp6">
+  <stringProp name="LoopController.loops">${p6_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n6_${__jm__Lp6__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p6_${__jm__Lp6__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+</hashTree>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-prep 3-users">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">def queue = vars.getObject("bodies")
+def all = queue.collect { it }
+queue.clear()
+(1..6).each { vars.put("p" + it + "_n", "0") }
+vars.remove("s_path")
+def slurper = new groovy.json.JsonSlurper()
+def body = { String label -&gt; def b = all.find { it[0] == label }; b == null ? null : slurper.parseText(b[1]) }
+def bodies = { String label -&gt; all.findAll { it[0] == label }.collect { slurper.parseText(it[1]) } }
+def paths = []
+String single = null
+
+def users = new LinkedHashSet(vars.getObject("sn_owners"))
+bodies("2-tasks/item").each { list -&gt; list.each { if (it.assigneeId != null) users &lt;&lt; it.assigneeId } }
+users.each { paths &lt;&lt; ["3-users/item", "/api/users/" + it] }
+if (single != null) vars.put("s_path", single)
+paths.eachWithIndex { p, i -&gt;
+    int b = i % 6 + 1
+    int j = i.intdiv(6)
+    vars.put("n" + b + "_" + j, p[0])
+    vars.put("p" + b + "_" + j, p[1])
+    vars.put("p" + b + "_n", String.valueOf(j + 1))
+}
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<com.blazemeter.jmeter.controller.ParallelSampler guiclass="com.blazemeter.jmeter.controller.ParallelControllerGui" testclass="com.blazemeter.jmeter.controller.ParallelSampler" testname="3-users">
+  <boolProp name="PARENT_SAMPLE">true</boolProp>
+  <boolProp name="LIMIT_MAX_THREAD_NUMBER">true</boolProp>
+  <intProp name="MAX_THREAD_NUMBER">6</intProp>
+</com.blazemeter.jmeter.controller.ParallelSampler>
+<hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp1">
+  <stringProp name="LoopController.loops">${p1_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n1_${__jm__Lp1__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p1_${__jm__Lp1__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp2">
+  <stringProp name="LoopController.loops">${p2_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n2_${__jm__Lp2__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p2_${__jm__Lp2__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp3">
+  <stringProp name="LoopController.loops">${p3_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n3_${__jm__Lp3__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p3_${__jm__Lp3__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp4">
+  <stringProp name="LoopController.loops">${p4_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n4_${__jm__Lp4__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p4_${__jm__Lp4__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp5">
+  <stringProp name="LoopController.loops">${p5_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n5_${__jm__Lp5__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p5_${__jm__Lp5__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp6">
+  <stringProp name="LoopController.loops">${p6_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n6_${__jm__Lp6__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p6_${__jm__Lp6__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+
+</hashTree>
+</hashTree>
+</hashTree>
+</hashTree>
+<GenericController guiclass="LogicControllerGui" testclass="GenericController" testname="S100|rest-naive"/>
+<hashTree>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-start">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.put("flow_id", ctx.getThreadNum() + "-" + vars.getIteration())
+if (vars.get("token") == null) {
+    int user = ctx.getThreadNum() % 50 + 1
+    vars.put("token", props.get("token_" + user))
+}
+vars.putObject("bodies", new java.util.concurrent.ConcurrentLinkedQueue())
+def gqlKey = "body_" + props.get("scenario") + "_" + props.get("fields")
+if (props.get(gqlKey) != null) vars.put("gqlBody", props.get(gqlKey))
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-prep 1-projects">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">def queue = vars.getObject("bodies")
+def all = queue.collect { it }
+queue.clear()
+(1..6).each { vars.put("p" + it + "_n", "0") }
+vars.remove("s_path")
+def slurper = new groovy.json.JsonSlurper()
+def body = { String label -&gt; def b = all.find { it[0] == label }; b == null ? null : slurper.parseText(b[1]) }
+def bodies = { String label -&gt; all.findAll { it[0] == label }.collect { slurper.parseText(it[1]) } }
+def paths = []
+String single = null
+single = "/api/projects?limit=100"
+if (single != null) vars.put("s_path", single)
+paths.eachWithIndex { p, i -&gt;
+    int b = i % 6 + 1
+    int j = i.intdiv(6)
+    vars.put("n" + b + "_" + j, p[0])
+    vars.put("p" + b + "_" + j, p[1])
+    vars.put("p" + b + "_n", String.valueOf(j + 1))
+}
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="1-projects">
+  <stringProp name="HTTPSampler.path">${s_path}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-prep 2-tasks">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">def queue = vars.getObject("bodies")
+def all = queue.collect { it }
+queue.clear()
+(1..6).each { vars.put("p" + it + "_n", "0") }
+vars.remove("s_path")
+def slurper = new groovy.json.JsonSlurper()
+def body = { String label -&gt; def b = all.find { it[0] == label }; b == null ? null : slurper.parseText(b[1]) }
+def bodies = { String label -&gt; all.findAll { it[0] == label }.collect { slurper.parseText(it[1]) } }
+def paths = []
+String single = null
+
+def projects = body("1-projects")
+vars.putObject("sn_owners", projects.collect { it.ownerId })
+projects.each { paths &lt;&lt; ["2-tasks/item", "/api/projects/" + it.id + "/tasks"] }
+if (single != null) vars.put("s_path", single)
+paths.eachWithIndex { p, i -&gt;
+    int b = i % 6 + 1
+    int j = i.intdiv(6)
+    vars.put("n" + b + "_" + j, p[0])
+    vars.put("p" + b + "_" + j, p[1])
+    vars.put("p" + b + "_n", String.valueOf(j + 1))
+}
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<com.blazemeter.jmeter.controller.ParallelSampler guiclass="com.blazemeter.jmeter.controller.ParallelControllerGui" testclass="com.blazemeter.jmeter.controller.ParallelSampler" testname="2-tasks">
+  <boolProp name="PARENT_SAMPLE">true</boolProp>
+  <boolProp name="LIMIT_MAX_THREAD_NUMBER">true</boolProp>
+  <intProp name="MAX_THREAD_NUMBER">6</intProp>
+</com.blazemeter.jmeter.controller.ParallelSampler>
+<hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp1">
+  <stringProp name="LoopController.loops">${p1_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n1_${__jm__Lp1__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p1_${__jm__Lp1__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp2">
+  <stringProp name="LoopController.loops">${p2_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n2_${__jm__Lp2__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p2_${__jm__Lp2__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp3">
+  <stringProp name="LoopController.loops">${p3_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n3_${__jm__Lp3__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p3_${__jm__Lp3__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp4">
+  <stringProp name="LoopController.loops">${p4_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n4_${__jm__Lp4__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p4_${__jm__Lp4__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp5">
+  <stringProp name="LoopController.loops">${p5_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n5_${__jm__Lp5__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p5_${__jm__Lp5__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp6">
+  <stringProp name="LoopController.loops">${p6_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n6_${__jm__Lp6__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p6_${__jm__Lp6__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+</hashTree>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-prep 3-users">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">def queue = vars.getObject("bodies")
+def all = queue.collect { it }
+queue.clear()
+(1..6).each { vars.put("p" + it + "_n", "0") }
+vars.remove("s_path")
+def slurper = new groovy.json.JsonSlurper()
+def body = { String label -&gt; def b = all.find { it[0] == label }; b == null ? null : slurper.parseText(b[1]) }
+def bodies = { String label -&gt; all.findAll { it[0] == label }.collect { slurper.parseText(it[1]) } }
+def paths = []
+String single = null
+
+def users = new LinkedHashSet(vars.getObject("sn_owners"))
+bodies("2-tasks/item").each { list -&gt; list.each { if (it.assigneeId != null) users &lt;&lt; it.assigneeId } }
+users.each { paths &lt;&lt; ["3-users/item", "/api/users/" + it] }
+if (single != null) vars.put("s_path", single)
+paths.eachWithIndex { p, i -&gt;
+    int b = i % 6 + 1
+    int j = i.intdiv(6)
+    vars.put("n" + b + "_" + j, p[0])
+    vars.put("p" + b + "_" + j, p[1])
+    vars.put("p" + b + "_n", String.valueOf(j + 1))
+}
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<com.blazemeter.jmeter.controller.ParallelSampler guiclass="com.blazemeter.jmeter.controller.ParallelControllerGui" testclass="com.blazemeter.jmeter.controller.ParallelSampler" testname="3-users">
+  <boolProp name="PARENT_SAMPLE">true</boolProp>
+  <boolProp name="LIMIT_MAX_THREAD_NUMBER">true</boolProp>
+  <intProp name="MAX_THREAD_NUMBER">6</intProp>
+</com.blazemeter.jmeter.controller.ParallelSampler>
+<hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp1">
+  <stringProp name="LoopController.loops">${p1_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n1_${__jm__Lp1__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p1_${__jm__Lp1__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp2">
+  <stringProp name="LoopController.loops">${p2_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n2_${__jm__Lp2__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p2_${__jm__Lp2__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp3">
+  <stringProp name="LoopController.loops">${p3_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n3_${__jm__Lp3__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p3_${__jm__Lp3__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp4">
+  <stringProp name="LoopController.loops">${p4_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n4_${__jm__Lp4__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p4_${__jm__Lp4__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp5">
+  <stringProp name="LoopController.loops">${p5_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n5_${__jm__Lp5__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p5_${__jm__Lp5__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp6">
+  <stringProp name="LoopController.loops">${p6_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n6_${__jm__Lp6__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p6_${__jm__Lp6__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+
+</hashTree>
+</hashTree>
+</hashTree>
+</hashTree>
+<GenericController guiclass="LogicControllerGui" testclass="GenericController" testname="S1|rest-batch"/>
+<hashTree>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-start">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.put("flow_id", ctx.getThreadNum() + "-" + vars.getIteration())
+if (vars.get("token") == null) {
+    int user = ctx.getThreadNum() % 50 + 1
+    vars.put("token", props.get("token_" + user))
+}
+vars.putObject("bodies", new java.util.concurrent.ConcurrentLinkedQueue())
+def gqlKey = "body_" + props.get("scenario") + "_" + props.get("fields")
+if (props.get(gqlKey) != null) vars.put("gqlBody", props.get(gqlKey))
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-prep 1-roots">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">def queue = vars.getObject("bodies")
+def all = queue.collect { it }
+queue.clear()
+(1..6).each { vars.put("p" + it + "_n", "0") }
+vars.remove("s_path")
+def slurper = new groovy.json.JsonSlurper()
+def body = { String label -&gt; def b = all.find { it[0] == label }; b == null ? null : slurper.parseText(b[1]) }
+def bodies = { String label -&gt; all.findAll { it[0] == label }.collect { slurper.parseText(it[1]) } }
+def paths = []
+String single = null
+paths &lt;&lt; ["1-roots/project", "/api/projects/1"]
+paths &lt;&lt; ["1-roots/tasks", "/api/projects/1/tasks"]
+if (single != null) vars.put("s_path", single)
+paths.eachWithIndex { p, i -&gt;
+    int b = i % 6 + 1
+    int j = i.intdiv(6)
+    vars.put("n" + b + "_" + j, p[0])
+    vars.put("p" + b + "_" + j, p[1])
+    vars.put("p" + b + "_n", String.valueOf(j + 1))
+}
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<com.blazemeter.jmeter.controller.ParallelSampler guiclass="com.blazemeter.jmeter.controller.ParallelControllerGui" testclass="com.blazemeter.jmeter.controller.ParallelSampler" testname="1-roots">
+  <boolProp name="PARENT_SAMPLE">true</boolProp>
+  <boolProp name="LIMIT_MAX_THREAD_NUMBER">true</boolProp>
+  <intProp name="MAX_THREAD_NUMBER">6</intProp>
+</com.blazemeter.jmeter.controller.ParallelSampler>
+<hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp1">
+  <stringProp name="LoopController.loops">${p1_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n1_${__jm__Lp1__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p1_${__jm__Lp1__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp2">
+  <stringProp name="LoopController.loops">${p2_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n2_${__jm__Lp2__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p2_${__jm__Lp2__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp3">
+  <stringProp name="LoopController.loops">${p3_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n3_${__jm__Lp3__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p3_${__jm__Lp3__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp4">
+  <stringProp name="LoopController.loops">${p4_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n4_${__jm__Lp4__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p4_${__jm__Lp4__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp5">
+  <stringProp name="LoopController.loops">${p5_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n5_${__jm__Lp5__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p5_${__jm__Lp5__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp6">
+  <stringProp name="LoopController.loops">${p6_n}</stringProp>
+  <boolProp name="LoopController.continue_forever">true</boolProp>
+</LoopController>
+<hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="${__V(n6_${__jm__Lp6__idx})}">
+  <stringProp name="HTTPSampler.path">${__V(p6_${__jm__Lp6__idx})}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+</hashTree>
+</hashTree>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-prep 2-comments">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">def queue = vars.getObject("bodies")
+def all = queue.collect { it }
+queue.clear()
+(1..6).each { vars.put("p" + it + "_n", "0") }
+vars.remove("s_path")
+def slurper = new groovy.json.JsonSlurper()
+def body = { String label -&gt; def b = all.find { it[0] == label }; b == null ? null : slurper.parseText(b[1]) }
+def bodies = { String label -&gt; all.findAll { it[0] == label }.collect { slurper.parseText(it[1]) } }
+def paths = []
+String single = null
+def tasks = body("1-roots/tasks")
+vars.putObject("s1_tasks", tasks)
+def taskIds = tasks.collect { it.id }
+single = "/api/comments?taskIds=" + taskIds.join(",")
+if (single != null) vars.put("s_path", single)
+paths.eachWithIndex { p, i -&gt;
+    int b = i % 6 + 1
+    int j = i.intdiv(6)
+    vars.put("n" + b + "_" + j, p[0])
+    vars.put("p" + b + "_" + j, p[1])
+    vars.put("p" + b + "_n", String.valueOf(j + 1))
+}
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="2-comments">
+  <stringProp name="HTTPSampler.path">${s_path}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-prep 3-users">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">def queue = vars.getObject("bodies")
+def all = queue.collect { it }
+queue.clear()
+(1..6).each { vars.put("p" + it + "_n", "0") }
+vars.remove("s_path")
+def slurper = new groovy.json.JsonSlurper()
+def body = { String label -&gt; def b = all.find { it[0] == label }; b == null ? null : slurper.parseText(b[1]) }
+def bodies = { String label -&gt; all.findAll { it[0] == label }.collect { slurper.parseText(it[1]) } }
+def paths = []
+String single = null
+
+def users = new LinkedHashSet()
+vars.getObject("s1_tasks").each { if (it.assigneeId != null) users &lt;&lt; it.assigneeId }
+body("2-comments").each { users &lt;&lt; it.authorId }
+single = "/api/users?ids=" + users.join(",")
+if (single != null) vars.put("s_path", single)
+paths.eachWithIndex { p, i -&gt;
+    int b = i % 6 + 1
+    int j = i.intdiv(6)
+    vars.put("n" + b + "_" + j, p[0])
+    vars.put("p" + b + "_" + j, p[1])
+    vars.put("p" + b + "_n", String.valueOf(j + 1))
+}
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="3-users">
+  <stringProp name="HTTPSampler.path">${s_path}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+
+</hashTree>
+</hashTree>
+<GenericController guiclass="LogicControllerGui" testclass="GenericController" testname="S10|rest-batch"/>
+<hashTree>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-start">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.put("flow_id", ctx.getThreadNum() + "-" + vars.getIteration())
+if (vars.get("token") == null) {
+    int user = ctx.getThreadNum() % 50 + 1
+    vars.put("token", props.get("token_" + user))
+}
+vars.putObject("bodies", new java.util.concurrent.ConcurrentLinkedQueue())
+def gqlKey = "body_" + props.get("scenario") + "_" + props.get("fields")
+if (props.get(gqlKey) != null) vars.put("gqlBody", props.get(gqlKey))
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-prep 1-projects">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">def queue = vars.getObject("bodies")
+def all = queue.collect { it }
+queue.clear()
+(1..6).each { vars.put("p" + it + "_n", "0") }
+vars.remove("s_path")
+def slurper = new groovy.json.JsonSlurper()
+def body = { String label -&gt; def b = all.find { it[0] == label }; b == null ? null : slurper.parseText(b[1]) }
+def bodies = { String label -&gt; all.findAll { it[0] == label }.collect { slurper.parseText(it[1]) } }
+def paths = []
+String single = null
+single = "/api/projects?limit=10"
+if (single != null) vars.put("s_path", single)
+paths.eachWithIndex { p, i -&gt;
+    int b = i % 6 + 1
+    int j = i.intdiv(6)
+    vars.put("n" + b + "_" + j, p[0])
+    vars.put("p" + b + "_" + j, p[1])
+    vars.put("p" + b + "_n", String.valueOf(j + 1))
+}
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="1-projects">
+  <stringProp name="HTTPSampler.path">${s_path}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-prep 2-tasks">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">def queue = vars.getObject("bodies")
+def all = queue.collect { it }
+queue.clear()
+(1..6).each { vars.put("p" + it + "_n", "0") }
+vars.remove("s_path")
+def slurper = new groovy.json.JsonSlurper()
+def body = { String label -&gt; def b = all.find { it[0] == label }; b == null ? null : slurper.parseText(b[1]) }
+def bodies = { String label -&gt; all.findAll { it[0] == label }.collect { slurper.parseText(it[1]) } }
+def paths = []
+String single = null
+
+def projects = body("1-projects")
+vars.putObject("sn_owners", projects.collect { it.ownerId })
+single = "/api/tasks?projectIds=" + projects.collect { it.id }.join(",")
+if (single != null) vars.put("s_path", single)
+paths.eachWithIndex { p, i -&gt;
+    int b = i % 6 + 1
+    int j = i.intdiv(6)
+    vars.put("n" + b + "_" + j, p[0])
+    vars.put("p" + b + "_" + j, p[1])
+    vars.put("p" + b + "_n", String.valueOf(j + 1))
+}
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="2-tasks">
+  <stringProp name="HTTPSampler.path">${s_path}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-prep 3-users">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">def queue = vars.getObject("bodies")
+def all = queue.collect { it }
+queue.clear()
+(1..6).each { vars.put("p" + it + "_n", "0") }
+vars.remove("s_path")
+def slurper = new groovy.json.JsonSlurper()
+def body = { String label -&gt; def b = all.find { it[0] == label }; b == null ? null : slurper.parseText(b[1]) }
+def bodies = { String label -&gt; all.findAll { it[0] == label }.collect { slurper.parseText(it[1]) } }
+def paths = []
+String single = null
+
+def users = new LinkedHashSet(vars.getObject("sn_owners"))
+body("2-tasks").each { if (it.assigneeId != null) users &lt;&lt; it.assigneeId }
+single = "/api/users?ids=" + users.join(",")
+if (single != null) vars.put("s_path", single)
+paths.eachWithIndex { p, i -&gt;
+    int b = i % 6 + 1
+    int j = i.intdiv(6)
+    vars.put("n" + b + "_" + j, p[0])
+    vars.put("p" + b + "_" + j, p[1])
+    vars.put("p" + b + "_n", String.valueOf(j + 1))
+}
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="3-users">
+  <stringProp name="HTTPSampler.path">${s_path}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+
+</hashTree>
+</hashTree>
+<GenericController guiclass="LogicControllerGui" testclass="GenericController" testname="S50|rest-batch"/>
+<hashTree>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-start">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.put("flow_id", ctx.getThreadNum() + "-" + vars.getIteration())
+if (vars.get("token") == null) {
+    int user = ctx.getThreadNum() % 50 + 1
+    vars.put("token", props.get("token_" + user))
+}
+vars.putObject("bodies", new java.util.concurrent.ConcurrentLinkedQueue())
+def gqlKey = "body_" + props.get("scenario") + "_" + props.get("fields")
+if (props.get(gqlKey) != null) vars.put("gqlBody", props.get(gqlKey))
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-prep 1-projects">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">def queue = vars.getObject("bodies")
+def all = queue.collect { it }
+queue.clear()
+(1..6).each { vars.put("p" + it + "_n", "0") }
+vars.remove("s_path")
+def slurper = new groovy.json.JsonSlurper()
+def body = { String label -&gt; def b = all.find { it[0] == label }; b == null ? null : slurper.parseText(b[1]) }
+def bodies = { String label -&gt; all.findAll { it[0] == label }.collect { slurper.parseText(it[1]) } }
+def paths = []
+String single = null
+single = "/api/projects?limit=50"
+if (single != null) vars.put("s_path", single)
+paths.eachWithIndex { p, i -&gt;
+    int b = i % 6 + 1
+    int j = i.intdiv(6)
+    vars.put("n" + b + "_" + j, p[0])
+    vars.put("p" + b + "_" + j, p[1])
+    vars.put("p" + b + "_n", String.valueOf(j + 1))
+}
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="1-projects">
+  <stringProp name="HTTPSampler.path">${s_path}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-prep 2-tasks">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">def queue = vars.getObject("bodies")
+def all = queue.collect { it }
+queue.clear()
+(1..6).each { vars.put("p" + it + "_n", "0") }
+vars.remove("s_path")
+def slurper = new groovy.json.JsonSlurper()
+def body = { String label -&gt; def b = all.find { it[0] == label }; b == null ? null : slurper.parseText(b[1]) }
+def bodies = { String label -&gt; all.findAll { it[0] == label }.collect { slurper.parseText(it[1]) } }
+def paths = []
+String single = null
+
+def projects = body("1-projects")
+vars.putObject("sn_owners", projects.collect { it.ownerId })
+single = "/api/tasks?projectIds=" + projects.collect { it.id }.join(",")
+if (single != null) vars.put("s_path", single)
+paths.eachWithIndex { p, i -&gt;
+    int b = i % 6 + 1
+    int j = i.intdiv(6)
+    vars.put("n" + b + "_" + j, p[0])
+    vars.put("p" + b + "_" + j, p[1])
+    vars.put("p" + b + "_n", String.valueOf(j + 1))
+}
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="2-tasks">
+  <stringProp name="HTTPSampler.path">${s_path}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-prep 3-users">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">def queue = vars.getObject("bodies")
+def all = queue.collect { it }
+queue.clear()
+(1..6).each { vars.put("p" + it + "_n", "0") }
+vars.remove("s_path")
+def slurper = new groovy.json.JsonSlurper()
+def body = { String label -&gt; def b = all.find { it[0] == label }; b == null ? null : slurper.parseText(b[1]) }
+def bodies = { String label -&gt; all.findAll { it[0] == label }.collect { slurper.parseText(it[1]) } }
+def paths = []
+String single = null
+
+def users = new LinkedHashSet(vars.getObject("sn_owners"))
+body("2-tasks").each { if (it.assigneeId != null) users &lt;&lt; it.assigneeId }
+single = "/api/users?ids=" + users.join(",")
+if (single != null) vars.put("s_path", single)
+paths.eachWithIndex { p, i -&gt;
+    int b = i % 6 + 1
+    int j = i.intdiv(6)
+    vars.put("n" + b + "_" + j, p[0])
+    vars.put("p" + b + "_" + j, p[1])
+    vars.put("p" + b + "_n", String.valueOf(j + 1))
+}
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="3-users">
+  <stringProp name="HTTPSampler.path">${s_path}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+
+</hashTree>
+</hashTree>
+<GenericController guiclass="LogicControllerGui" testclass="GenericController" testname="S100|rest-batch"/>
+<hashTree>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-start">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.put("flow_id", ctx.getThreadNum() + "-" + vars.getIteration())
+if (vars.get("token") == null) {
+    int user = ctx.getThreadNum() % 50 + 1
+    vars.put("token", props.get("token_" + user))
+}
+vars.putObject("bodies", new java.util.concurrent.ConcurrentLinkedQueue())
+def gqlKey = "body_" + props.get("scenario") + "_" + props.get("fields")
+if (props.get(gqlKey) != null) vars.put("gqlBody", props.get(gqlKey))
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-prep 1-projects">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">def queue = vars.getObject("bodies")
+def all = queue.collect { it }
+queue.clear()
+(1..6).each { vars.put("p" + it + "_n", "0") }
+vars.remove("s_path")
+def slurper = new groovy.json.JsonSlurper()
+def body = { String label -&gt; def b = all.find { it[0] == label }; b == null ? null : slurper.parseText(b[1]) }
+def bodies = { String label -&gt; all.findAll { it[0] == label }.collect { slurper.parseText(it[1]) } }
+def paths = []
+String single = null
+single = "/api/projects?limit=100"
+if (single != null) vars.put("s_path", single)
+paths.eachWithIndex { p, i -&gt;
+    int b = i % 6 + 1
+    int j = i.intdiv(6)
+    vars.put("n" + b + "_" + j, p[0])
+    vars.put("p" + b + "_" + j, p[1])
+    vars.put("p" + b + "_n", String.valueOf(j + 1))
+}
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="1-projects">
+  <stringProp name="HTTPSampler.path">${s_path}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-prep 2-tasks">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">def queue = vars.getObject("bodies")
+def all = queue.collect { it }
+queue.clear()
+(1..6).each { vars.put("p" + it + "_n", "0") }
+vars.remove("s_path")
+def slurper = new groovy.json.JsonSlurper()
+def body = { String label -&gt; def b = all.find { it[0] == label }; b == null ? null : slurper.parseText(b[1]) }
+def bodies = { String label -&gt; all.findAll { it[0] == label }.collect { slurper.parseText(it[1]) } }
+def paths = []
+String single = null
+
+def projects = body("1-projects")
+vars.putObject("sn_owners", projects.collect { it.ownerId })
+single = "/api/tasks?projectIds=" + projects.collect { it.id }.join(",")
+if (single != null) vars.put("s_path", single)
+paths.eachWithIndex { p, i -&gt;
+    int b = i % 6 + 1
+    int j = i.intdiv(6)
+    vars.put("n" + b + "_" + j, p[0])
+    vars.put("p" + b + "_" + j, p[1])
+    vars.put("p" + b + "_n", String.valueOf(j + 1))
+}
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="2-tasks">
+  <stringProp name="HTTPSampler.path">${s_path}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+<JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="collect body">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])</stringProp>
+</JSR223PostProcessor>
+<hashTree/>
+</hashTree>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-prep 3-users">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">def queue = vars.getObject("bodies")
+def all = queue.collect { it }
+queue.clear()
+(1..6).each { vars.put("p" + it + "_n", "0") }
+vars.remove("s_path")
+def slurper = new groovy.json.JsonSlurper()
+def body = { String label -&gt; def b = all.find { it[0] == label }; b == null ? null : slurper.parseText(b[1]) }
+def bodies = { String label -&gt; all.findAll { it[0] == label }.collect { slurper.parseText(it[1]) } }
+def paths = []
+String single = null
+
+def users = new LinkedHashSet(vars.getObject("sn_owners"))
+body("2-tasks").each { if (it.assigneeId != null) users &lt;&lt; it.assigneeId }
+single = "/api/users?ids=" + users.join(",")
+if (single != null) vars.put("s_path", single)
+paths.eachWithIndex { p, i -&gt;
+    int b = i % 6 + 1
+    int j = i.intdiv(6)
+    vars.put("n" + b + "_" + j, p[0])
+    vars.put("p" + b + "_" + j, p[1])
+    vars.put("p" + b + "_n", String.valueOf(j + 1))
+}
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="3-users">
+  <stringProp name="HTTPSampler.path">${s_path}</stringProp>
+  <stringProp name="HTTPSampler.method">GET</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+
+
+</hashTree>
+</hashTree>
+<GenericController guiclass="LogicControllerGui" testclass="GenericController" testname="S1|gql"/>
+<hashTree>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-start">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.put("flow_id", ctx.getThreadNum() + "-" + vars.getIteration())
+if (vars.get("token") == null) {
+    int user = ctx.getThreadNum() % 50 + 1
+    vars.put("token", props.get("token_" + user))
+}
+vars.putObject("bodies", new java.util.concurrent.ConcurrentLinkedQueue())
+def gqlKey = "body_" + props.get("scenario") + "_" + props.get("fields")
+if (props.get(gqlKey) != null) vars.put("gqlBody", props.get(gqlKey))
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="1-query">
+  <stringProp name="HTTPSampler.path">/graphql</stringProp>
+  <stringProp name="HTTPSampler.method">POST</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <boolProp name="HTTPSampler.postBodyRaw">true</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments">
+    <collectionProp name="Arguments.arguments">
+      <elementProp name="" elementType="HTTPArgument">
+        <boolProp name="HTTPArgument.always_encode">false</boolProp>
+        <stringProp name="Argument.value">${gqlBody}</stringProp>
+        <stringProp name="Argument.metadata">=</stringProp>
+      </elementProp>
+    </collectionProp>
+  </elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+<HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Content-Type">
+  <collectionProp name="HeaderManager.headers">
+    <elementProp name="" elementType="Header"><stringProp name="Header.name">Content-Type</stringProp><stringProp name="Header.value">application/json</stringProp></elementProp>
+  </collectionProp>
+</HeaderManager>
+<hashTree/>
+<JSONPathAssertion guiclass="JSONPathAssertionGui" testclass="JSONPathAssertion" testname="no GraphQL errors">
+  <stringProp name="JSON_PATH">$.errors</stringProp>
+  <stringProp name="EXPECTED_VALUE"></stringProp>
+  <boolProp name="JSONVALIDATION">false</boolProp>
+  <boolProp name="EXPECT_NULL">false</boolProp>
+  <boolProp name="INVERT">true</boolProp>
+  <boolProp name="ISREGEX">false</boolProp>
+</JSONPathAssertion>
+<hashTree/>
+<JSONPathAssertion guiclass="JSONPathAssertionGui" testclass="JSONPathAssertion" testname="data present">
+  <stringProp name="JSON_PATH">$.data</stringProp>
+  <stringProp name="EXPECTED_VALUE"></stringProp>
+  <boolProp name="JSONVALIDATION">false</boolProp>
+  <boolProp name="EXPECT_NULL">false</boolProp>
+  <boolProp name="INVERT">false</boolProp>
+  <boolProp name="ISREGEX">false</boolProp>
+</JSONPathAssertion>
+<hashTree/>
+</hashTree>
+</hashTree>
+<GenericController guiclass="LogicControllerGui" testclass="GenericController" testname="S10|gql"/>
+<hashTree>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-start">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.put("flow_id", ctx.getThreadNum() + "-" + vars.getIteration())
+if (vars.get("token") == null) {
+    int user = ctx.getThreadNum() % 50 + 1
+    vars.put("token", props.get("token_" + user))
+}
+vars.putObject("bodies", new java.util.concurrent.ConcurrentLinkedQueue())
+def gqlKey = "body_" + props.get("scenario") + "_" + props.get("fields")
+if (props.get(gqlKey) != null) vars.put("gqlBody", props.get(gqlKey))
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="1-query">
+  <stringProp name="HTTPSampler.path">/graphql</stringProp>
+  <stringProp name="HTTPSampler.method">POST</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <boolProp name="HTTPSampler.postBodyRaw">true</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments">
+    <collectionProp name="Arguments.arguments">
+      <elementProp name="" elementType="HTTPArgument">
+        <boolProp name="HTTPArgument.always_encode">false</boolProp>
+        <stringProp name="Argument.value">${gqlBody}</stringProp>
+        <stringProp name="Argument.metadata">=</stringProp>
+      </elementProp>
+    </collectionProp>
+  </elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+<HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Content-Type">
+  <collectionProp name="HeaderManager.headers">
+    <elementProp name="" elementType="Header"><stringProp name="Header.name">Content-Type</stringProp><stringProp name="Header.value">application/json</stringProp></elementProp>
+  </collectionProp>
+</HeaderManager>
+<hashTree/>
+<JSONPathAssertion guiclass="JSONPathAssertionGui" testclass="JSONPathAssertion" testname="no GraphQL errors">
+  <stringProp name="JSON_PATH">$.errors</stringProp>
+  <stringProp name="EXPECTED_VALUE"></stringProp>
+  <boolProp name="JSONVALIDATION">false</boolProp>
+  <boolProp name="EXPECT_NULL">false</boolProp>
+  <boolProp name="INVERT">true</boolProp>
+  <boolProp name="ISREGEX">false</boolProp>
+</JSONPathAssertion>
+<hashTree/>
+<JSONPathAssertion guiclass="JSONPathAssertionGui" testclass="JSONPathAssertion" testname="data present">
+  <stringProp name="JSON_PATH">$.data</stringProp>
+  <stringProp name="EXPECTED_VALUE"></stringProp>
+  <boolProp name="JSONVALIDATION">false</boolProp>
+  <boolProp name="EXPECT_NULL">false</boolProp>
+  <boolProp name="INVERT">false</boolProp>
+  <boolProp name="ISREGEX">false</boolProp>
+</JSONPathAssertion>
+<hashTree/>
+</hashTree>
+</hashTree>
+<GenericController guiclass="LogicControllerGui" testclass="GenericController" testname="S50|gql"/>
+<hashTree>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-start">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.put("flow_id", ctx.getThreadNum() + "-" + vars.getIteration())
+if (vars.get("token") == null) {
+    int user = ctx.getThreadNum() % 50 + 1
+    vars.put("token", props.get("token_" + user))
+}
+vars.putObject("bodies", new java.util.concurrent.ConcurrentLinkedQueue())
+def gqlKey = "body_" + props.get("scenario") + "_" + props.get("fields")
+if (props.get(gqlKey) != null) vars.put("gqlBody", props.get(gqlKey))
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="1-query">
+  <stringProp name="HTTPSampler.path">/graphql</stringProp>
+  <stringProp name="HTTPSampler.method">POST</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <boolProp name="HTTPSampler.postBodyRaw">true</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments">
+    <collectionProp name="Arguments.arguments">
+      <elementProp name="" elementType="HTTPArgument">
+        <boolProp name="HTTPArgument.always_encode">false</boolProp>
+        <stringProp name="Argument.value">${gqlBody}</stringProp>
+        <stringProp name="Argument.metadata">=</stringProp>
+      </elementProp>
+    </collectionProp>
+  </elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+<HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Content-Type">
+  <collectionProp name="HeaderManager.headers">
+    <elementProp name="" elementType="Header"><stringProp name="Header.name">Content-Type</stringProp><stringProp name="Header.value">application/json</stringProp></elementProp>
+  </collectionProp>
+</HeaderManager>
+<hashTree/>
+<JSONPathAssertion guiclass="JSONPathAssertionGui" testclass="JSONPathAssertion" testname="no GraphQL errors">
+  <stringProp name="JSON_PATH">$.errors</stringProp>
+  <stringProp name="EXPECTED_VALUE"></stringProp>
+  <boolProp name="JSONVALIDATION">false</boolProp>
+  <boolProp name="EXPECT_NULL">false</boolProp>
+  <boolProp name="INVERT">true</boolProp>
+  <boolProp name="ISREGEX">false</boolProp>
+</JSONPathAssertion>
+<hashTree/>
+<JSONPathAssertion guiclass="JSONPathAssertionGui" testclass="JSONPathAssertion" testname="data present">
+  <stringProp name="JSON_PATH">$.data</stringProp>
+  <stringProp name="EXPECTED_VALUE"></stringProp>
+  <boolProp name="JSONVALIDATION">false</boolProp>
+  <boolProp name="EXPECT_NULL">false</boolProp>
+  <boolProp name="INVERT">false</boolProp>
+  <boolProp name="ISREGEX">false</boolProp>
+</JSONPathAssertion>
+<hashTree/>
+</hashTree>
+</hashTree>
+<GenericController guiclass="LogicControllerGui" testclass="GenericController" testname="S100|gql"/>
+<hashTree>
+<JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="setup-start">
+  <stringProp name="scriptLanguage">groovy</stringProp>
+  <stringProp name="parameters"></stringProp>
+  <stringProp name="filename"></stringProp>
+  <stringProp name="cacheKey">true</stringProp>
+  <stringProp name="script">vars.put("flow_id", ctx.getThreadNum() + "-" + vars.getIteration())
+if (vars.get("token") == null) {
+    int user = ctx.getThreadNum() % 50 + 1
+    vars.put("token", props.get("token_" + user))
+}
+vars.putObject("bodies", new java.util.concurrent.ConcurrentLinkedQueue())
+def gqlKey = "body_" + props.get("scenario") + "_" + props.get("fields")
+if (props.get(gqlKey) != null) vars.put("gqlBody", props.get(gqlKey))
+SampleResult.setIgnore()</stringProp>
+</JSR223Sampler>
+<hashTree/>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="1-query">
+  <stringProp name="HTTPSampler.path">/graphql</stringProp>
+  <stringProp name="HTTPSampler.method">POST</stringProp>
+  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+  <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+  <boolProp name="HTTPSampler.postBodyRaw">true</boolProp>
+  <elementProp name="HTTPsampler.Arguments" elementType="Arguments">
+    <collectionProp name="Arguments.arguments">
+      <elementProp name="" elementType="HTTPArgument">
+        <boolProp name="HTTPArgument.always_encode">false</boolProp>
+        <stringProp name="Argument.value">${gqlBody}</stringProp>
+        <stringProp name="Argument.metadata">=</stringProp>
+      </elementProp>
+    </collectionProp>
+  </elementProp>
+</HTTPSamplerProxy>
+<hashTree>
+<HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Content-Type">
+  <collectionProp name="HeaderManager.headers">
+    <elementProp name="" elementType="Header"><stringProp name="Header.name">Content-Type</stringProp><stringProp name="Header.value">application/json</stringProp></elementProp>
+  </collectionProp>
+</HeaderManager>
+<hashTree/>
+<JSONPathAssertion guiclass="JSONPathAssertionGui" testclass="JSONPathAssertion" testname="no GraphQL errors">
+  <stringProp name="JSON_PATH">$.errors</stringProp>
+  <stringProp name="EXPECTED_VALUE"></stringProp>
+  <boolProp name="JSONVALIDATION">false</boolProp>
+  <boolProp name="EXPECT_NULL">false</boolProp>
+  <boolProp name="INVERT">true</boolProp>
+  <boolProp name="ISREGEX">false</boolProp>
+</JSONPathAssertion>
+<hashTree/>
+<JSONPathAssertion guiclass="JSONPathAssertionGui" testclass="JSONPathAssertion" testname="data present">
+  <stringProp name="JSON_PATH">$.data</stringProp>
+  <stringProp name="EXPECTED_VALUE"></stringProp>
+  <boolProp name="JSONVALIDATION">false</boolProp>
+  <boolProp name="EXPECT_NULL">false</boolProp>
+  <boolProp name="INVERT">false</boolProp>
+  <boolProp name="ISREGEX">false</boolProp>
+</JSONPathAssertion>
+<hashTree/>
+</hashTree>
+</hashTree>
+</hashTree>
+</hashTree>
+</hashTree>
+</hashTree>
+</jmeterTestPlan>

@@ -1,0 +1,1 @@
+query IP1A($id: ID!) { task(id: $id) { id title status priority } }

@@ -1,0 +1,9 @@
+query D4($id: ID!) {
+  project(id: $id) {
+    id name description createdAt
+    tasks {
+      id title description status priority dueDate createdAt updatedAt
+      comments { id text createdAt author { id name email createdAt } }
+    }
+  }
+}

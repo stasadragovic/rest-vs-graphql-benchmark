@@ -1,0 +1,8 @@
+query ProjectBoard($id: ID!) {
+  project(id: $id) {
+    id name description createdAt
+    owner { id name }
+    tasks { id title status priority assignee { id name } }
+    technologies { version technology { id name type } }
+  }
+}

@@ -1,0 +1,6 @@
+query D2($id: ID!) {
+  project(id: $id) {
+    id name description createdAt
+    tasks { id title description status priority dueDate createdAt updatedAt }
+  }
+}

@@ -1,0 +1,8 @@
+query TaskDetails($id: ID!) {
+  task(id: $id) {
+    id title description status priority dueDate createdAt updatedAt
+    project { id name }
+    assignee { id name }
+    comments { id text createdAt author { id name } }
+  }
+}

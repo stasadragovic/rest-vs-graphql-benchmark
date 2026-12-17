@@ -1,0 +1,3 @@
+query ProjectMembers($id: ID!) {
+  project(id: $id) { members { role joinedAt user { id name } } }
+}
