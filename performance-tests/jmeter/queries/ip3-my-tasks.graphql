@@ -1,0 +1,5 @@
+query UserTasks($id: ID!) {
+  user(id: $id) {
+    assignedTasks { id title status priority dueDate project { id name } }
+  }
+}

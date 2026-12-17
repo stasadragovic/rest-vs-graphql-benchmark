@@ -1,0 +1,7 @@
+query SN($limit: Int!) {
+  projects(limit: $limit) {
+    id name
+    owner { id name }
+    tasks { id title status assignee { id name } }
+  }
+}

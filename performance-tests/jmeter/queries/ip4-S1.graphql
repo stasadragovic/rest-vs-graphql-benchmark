@@ -1,0 +1,6 @@
+query S1($id: ID!) {
+  project(id: $id) {
+    id name
+    tasks { id title assignee { id name } comments { id text author { id name } } }
+  }
+}
