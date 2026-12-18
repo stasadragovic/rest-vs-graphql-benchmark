@@ -1,10 +1,14 @@
 // Generiše JMeter test planove (ip1-single.jmx, ip2-depth.jmx, ip3-scenarios.jmx, ip4-batching.jmx).
 // Pokretanje (iz performance-tests/jmeter): node build-plans.mjs
 //
-// Zašto generator: svi planovi koriste iste delove (paralelni blok sa 6 grana, pripremu
-// id-jeva, GraphQL asercije), pa ih jedna skripta pravi na potpuno isti način za sve varijante.
+// Zašto generator: svi planovi koriste iste delove (talase zahteva, pripremu id-jeva, učitavanje
+// tokena i upita), pa ih jedna skripta pravi na potpuno isti način za sve varijante.
+// IP1 koristi JMeter HTTP sampler; IP2–IP4 sve zahteve (REST i GraphQL) šalju kroz BrowserHttp.groovy.
 // Scenariji i varijante su opisani u performance-tests/README.md.
 import { writeFileSync } from 'node:fs'
+
+const CONNECT_TIMEOUT = 5000
+const RESPONSE_TIMEOUT = 60000
 
 const attr = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 const text = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -23,10 +27,6 @@ const groovy = (testclass, name, script) => `<${testclass} guiclass="TestBeanGUI
 // JSR223 Sampler koji ne ulazi u rezultate (SampleResult.setIgnore() na kraju).
 // Ako skripta pukne, uzorak ostaje kao neuspešan „setup-…“ red i obrada ga broji kao grešku toka.
 const setupStep = (name, script) => groovy('JSR223Sampler', `setup-${name}`, `${script.trim()}\nSampleResult.setIgnore()`)
-
-// Odgovor se čuva u deljenom redu "bodies", iz koga sledeći korak čita id-jeve
-const collect = groovy('JSR223PostProcessor', 'collect body',
-  'vars.getObject("bodies").add([prev.getSampleLabel(), prev.getResponseDataAsString()])')
 
 const noErrorsAssertion = `<JSONPathAssertion guiclass="JSONPathAssertionGui" testclass="JSONPathAssertion" testname="no GraphQL errors">
   <stringProp name="JSON_PATH">$.errors</stringProp>
@@ -76,28 +76,8 @@ ${body === null ? '' : jsonHeader}
 ${children}
 </hashTree>`
 
+// IP1: GraphQL zahtev kroz JMeter HTTP sampler
 const gqlRequest = (label) => http({ label, method: 'POST', path: '/graphql', body: '${gqlBody}', children: noErrorsAssertion })
-
-// Paralelni blok: 6 grana (kao 6 konekcija pregledača), grana k izvršava svoj deo liste p{k}_0..p{k}_{n-1}.
-// Loop Controller umesto ForEach-a: ForEach pada u paralelnoj niti pri drugom izvršavanju bloka.
-const parallelBlock = (name, keepBodies) => `<com.blazemeter.jmeter.controller.ParallelSampler guiclass="com.blazemeter.jmeter.controller.ParallelControllerGui" testclass="com.blazemeter.jmeter.controller.ParallelSampler" testname="${attr(name)}">
-  <boolProp name="PARENT_SAMPLE">true</boolProp>
-  <boolProp name="LIMIT_MAX_THREAD_NUMBER">true</boolProp>
-  <intProp name="MAX_THREAD_NUMBER">6</intProp>
-</com.blazemeter.jmeter.controller.ParallelSampler>
-<hashTree>
-${[1, 2, 3, 4, 5, 6].map((k) => `<LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="Lp${k}">
-  <stringProp name="LoopController.loops">\${p${k}_n}</stringProp>
-  <boolProp name="LoopController.continue_forever">true</boolProp>
-</LoopController>
-<hashTree>
-${http({
-  label: `\${__V(n${k}_\${__jm__Lp${k}__idx})}`,
-  path: `\${__V(p${k}_\${__jm__Lp${k}__idx})}`,
-  children: keepBodies ? collect : '',
-})}
-</hashTree>`).join('\n')}
-</hashTree>`
 
 const simpleController = (name, children) => `<GenericController guiclass="LogicControllerGui" testclass="GenericController" testname="${attr(name)}"/>
 <hashTree>
@@ -111,39 +91,36 @@ const think = `<TestAction guiclass="TestActionGui" testclass="TestAction" testn
 </TestAction>
 <hashTree/>`
 
-// ---------- koraci toka ----------
+// ---------- koraci toka (IP2–IP4, kroz BrowserHttp) ----------
 
-// Zajednički početak svake pripreme: preuzme odgovore prethodnog talasa i obriše stare putanje
+// Početak svakog talasa: odgovori prethodnog talasa (red "bodies") i pomoćne funkcije za id-jeve
 const PREP_HEAD = `
 def queue = vars.getObject("bodies")
 def all = queue.collect { it }
 queue.clear()
-(1..6).each { vars.put("p" + it + "_n", "0") }
-vars.remove("s_path")
 def slurper = new groovy.json.JsonSlurper()
 def body = { String label -> def b = all.find { it[0] == label }; b == null ? null : slurper.parseText(b[1]) }
 def bodies = { String label -> all.findAll { it[0] == label }.collect { slurper.parseText(it[1]) } }
 def paths = []
 String single = null
+def http = props.get("tb.http")
+String me = ctx.getThread().getThreadName()
 `
-// Kraj pripreme: kružna podela putanja na 6 grana ili jedna putanja za zahtev u glavnoj niti
-const PREP_TAIL = `
-if (single != null) vars.put("s_path", single)
-paths.eachWithIndex { p, i ->
-    int b = i % 6 + 1
-    int j = i.intdiv(6)
-    vars.put("n" + b + "_" + j, p[0])
-    vars.put("p" + b + "_" + j, p[1])
-    vars.put("p" + b + "_n", String.valueOf(j + 1))
-}
-`
-const prep = (name, code) => setupStep(`prep ${name}`, PREP_HEAD + code + PREP_TAIL)
-
-// Talas sa više zahteva: priprema napuni `paths` ([labela, putanja]), pa paralelni blok
-const parallel = (name, code, { keep = true } = {}) => prep(name, code) + '\n' + parallelBlock(name, keep)
-// Talas sa jednim zahtevom u glavnoj niti (bez nove konekcije): priprema postavi `single`
-const single = (name, code, { keep = true } = {}) =>
-  prep(name, code) + '\n' + http({ label: name, path: '${s_path}', children: keep ? collect : '' })
+// Jedan JSR223 Sampler po talasu: priprema napuni `paths` ([labela, putanja]) ili `single`, pa BrowserHttp
+// pošalje zahteve. keep: odgovori idu u red "bodies", jer ih čita sledeći talas.
+// Talas sa više zahteva: roditeljski uzorak + pojedinačni zahtevi (6 traka VU, zajednički red)
+const parallel = (name, code, { keep = true } = {}) => groovy('JSR223Sampler', name, `${PREP_HEAD}${code}
+http.wave(SampleResult, vars, me, paths.collect { [it[0], "GET", it[1], null] }, ${keep})
+return null`)
+// Talas sa jednim zahtevom: jedan HTTP uzorak sa labelom talasa
+const single = (name, code, { keep = true } = {}) => groovy('JSR223Sampler', name, `${PREP_HEAD}${code}
+http.single(SampleResult, vars, me, ["${name}", "GET", single, null], ${keep}, false)
+return null`)
+// GraphQL zahtev kroz isti klijent; proverava da nema "errors" i da postoji "data"
+const gqlCall = (label) => groovy('JSR223Sampler', label, `
+def http = props.get("tb.http")
+http.single(SampleResult, vars, ctx.getThread().getThreadName(), ["${label}", "POST", "/graphql", vars.get("gqlBody")], false, true)
+return null`)
 
 // Početak iteracije: flow_id, token virtuelnog korisnika, prazan red odgovora, GraphQL telo
 const START = (extra = '') => setupStep('start', `
@@ -185,8 +162,27 @@ bodies.each { key, b ->
 ${extra}`)}
 </hashTree>`
 
+// IP2–IP4: setUp učita klijent (putanja u property httpEngine, postavlja je common.ps1) i deli ga svim VU
+const LOAD_ENGINE = `
+def cls = new GroovyClassLoader(this.class.classLoader).parseClass(new File(props.get("httpEngine")))
+props.put("tb.http", cls.newInstance("http://" + props.getProperty("host", "localhost") + ":" + props.getProperty("port", "8080"), ${CONNECT_TIMEOUT}, ${RESPONSE_TIMEOUT}))`
+
+// tearDown: broj otvorenih konekcija u JMeter log (run-experiment.ps1 ga prepisuje u run.log)
+const TEARDOWN = `<PostThreadGroup guiclass="PostThreadGroupGui" testclass="PostThreadGroup" testname="tearDown">
+  <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
+  <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController">
+    <stringProp name="LoopController.loops">1</stringProp>
+    <boolProp name="LoopController.continue_forever">false</boolProp>
+  </elementProp>
+  <stringProp name="ThreadGroup.num_threads">1</stringProp>
+  <stringProp name="ThreadGroup.ramp_time">0</stringProp>
+</PostThreadGroup>
+<hashTree>
+${setupStep('connections', 'log.info(props.get("tb.http").connectionSummary())')}
+</hashTree>`
+
 // Switch Controller bira granu po imenu: case = "<scenario>|<rest-naive|rest-batch|rest|gql>"
-const plan = ({ name, setup, cases }) => `<?xml version="1.0" encoding="UTF-8"?>
+const plan = ({ name, setup, cases, engine = false }) => `<?xml version="1.0" encoding="UTF-8"?>
 <!-- GENERISANO skriptom build-plans.mjs – ne menjati ručno -->
 <jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3">
 <hashTree>
@@ -200,8 +196,8 @@ const plan = ({ name, setup, cases }) => `<?xml version="1.0" encoding="UTF-8"?>
   <stringProp name="HTTPSampler.port">\${__P(port,8080)}</stringProp>
   <stringProp name="HTTPSampler.protocol">http</stringProp>
   <stringProp name="HTTPSampler.implementation">HttpClient4</stringProp>
-  <stringProp name="HTTPSampler.connect_timeout">5000</stringProp>
-  <stringProp name="HTTPSampler.response_timeout">60000</stringProp>
+  <stringProp name="HTTPSampler.connect_timeout">${CONNECT_TIMEOUT}</stringProp>
+  <stringProp name="HTTPSampler.response_timeout">${RESPONSE_TIMEOUT}</stringProp>
 </ConfigTestElement>
 <hashTree/>
 <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="Authorization">
@@ -236,7 +232,7 @@ ctx.getEngine().stopTest()`))}
 ${Object.entries(cases).map(([caseName, steps]) => simpleController(caseName, steps.join('\n'))).join('\n')}
 </hashTree>
 </hashTree>
-</hashTree>
+${engine ? TEARDOWN + '\n' : ''}</hashTree>
 </hashTree>
 </jmeterTestPlan>
 `
@@ -302,7 +298,7 @@ const COMMENTS = (naive) => naive ? 'bodies("2-comments/item").flatten()' : 'bod
 const ip2Cases = {}
 for (const variant of ['rest-naive', 'rest-batch']) {
   const naive = variant === 'rest-naive'
-  ip2Cases[`D1|${variant}`] = [START(), http({ label: '1-project', path: '/api/projects/1' })]
+  ip2Cases[`D1|${variant}`] = [START(), single('1-project', 'single = "/api/projects/1"', { keep: false })]
   ip2Cases[`D2|${variant}`] = [START(), parallel('1-roots', ROOTS_P1, { keep: false })]
   ip2Cases[`D3|${variant}`] = [START(), parallel('1-roots', ROOTS_P1), commentsWave(naive, { keep: false })]
   ip2Cases[`D4|${variant}`] = [
@@ -314,12 +310,13 @@ def authors = new LinkedHashSet(${COMMENTS(naive)}.collect { it.authorId })
 ${naive ? 'authors.each { paths << ["3-users/item", "/api/users/" + it] }' : 'single = "/api/users?ids=" + authors.join(",")'}`, { keep: false }),
   ]
 }
-for (const d of ['D1', 'D2', 'D3', 'D4']) ip2Cases[`${d}|gql`] = [START(), gqlRequest('1-query')]
+for (const d of ['D1', 'D2', 'D3', 'D4']) ip2Cases[`${d}|gql`] = [START(), gqlCall('1-query')]
 
 const ip2 = plan({
   name: 'IP2 nesting depth',
-  setup: SETUP(['D1', 'D2', 'D3', 'D4'].map((d) => [`${d}_same`, d, `ip2-${d}.graphql`, '[id: 1]'])),
+  setup: SETUP(['D1', 'D2', 'D3', 'D4'].map((d) => [`${d}_same`, d, `ip2-${d}.graphql`, '[id: 1]']), LOAD_ENGINE),
   cases: ip2Cases,
+  engine: true,
 })
 
 // ---------- IP4: grupisanje (S1 = projekat 1 sa zadacima, zaduženima, komentarima, autorima; SN = projects(limit: N)) ----------
@@ -355,7 +352,7 @@ ${naive ? 'users.each { paths << ["3-users/item", "/api/users/" + it] }' : 'sing
     ]
   }
 }
-for (const s of ['S1', 'S10', 'S50', 'S100']) ip4Cases[`${s}|gql`] = [START(), gqlRequest('1-query')]
+for (const s of ['S1', 'S10', 'S50', 'S100']) ip4Cases[`${s}|gql`] = [START(), gqlCall('1-query')]
 
 const ip4 = plan({
   name: 'IP4 batching',
@@ -364,8 +361,9 @@ const ip4 = plan({
     ['S10_needed', 'SN', 'ip4-SN.graphql', '[limit: 10]'],
     ['S50_needed', 'SN', 'ip4-SN.graphql', '[limit: 50]'],
     ['S100_needed', 'SN', 'ip4-SN.graphql', '[limit: 100]'],
-  ]),
+  ], LOAD_ENGINE),
   cases: ip4Cases,
+  engine: true,
 })
 
 // ---------- IP3: tok kroz aplikaciju (tabla 1 → zadatak 6 → tim 1 → profil 38 → moji zadaci 38) ----------
@@ -432,7 +430,7 @@ ${naive ? 'projectIds.each { paths << ["my-tasks/2-projects/item", "/api/project
 
 const gqlScreen = (screen) => [
   setupStep(`body ${screen}`, `vars.put("gqlBody", props.get("body_${screen}_needed"))`),
-  gqlRequest(`${screen}/1-query`),
+  gqlCall(`${screen}/1-query`),
   think,
 ]
 
@@ -444,7 +442,8 @@ const ip3 = plan({
     ['team_needed', 'ProjectMembers', 'ip3-team.graphql', '[id: 1]'],
     ['profile_needed', 'UserProfile', 'ip3-profile.graphql', '[id: 38]'],
     ['my-tasks_needed', 'UserTasks', 'ip3-my-tasks.graphql', '[id: 38]'],
-  ]),
+  ], LOAD_ENGINE),
+  engine: true,
   cases: {
     'flow|rest-naive': ip3Rest(true),
     'flow|rest-batch': ip3Rest(false),

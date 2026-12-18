@@ -20,8 +20,7 @@ frontend), `gql-naive` (`taskboard.graphql.batching=false`) i `gql-batch`
 | Stavka | Verzija |
 |---|---|
 | Apache JMeter | 5.6.3 |
-| JMeter Plugins Manager | 2.0 (`jmeter-plugins-manager-2.0.jar`) |
-| Parallel Controller & Sampler (bzm-parallel) | 0.13.2 (`jmeter-parallel-0.13.2.jar`) |
+| Apache HttpClient | 4.5.14 (deo JMeter-a; koristi ga i `jmeter/BrowserHttp.groovy`) |
 | Java | OpenJDK 21 |
 | PostgreSQL | 17 u Docker-u, sa `pg_stat_statements` (`docker-compose.yml`) |
 | Windows PowerShell | 5.1 (skripte) |
@@ -40,21 +39,14 @@ računaru**. To je ograničenje merenja i navodi se u radu.
 1. Java 21 i Docker Desktop.
 2. JMeter 5.6.3 (binarni zip sa jmeter.apache.org) raspakovati u
    `C:\apache-jmeter-5.6.3` i dodati `C:\apache-jmeter-5.6.3\bin` u `PATH`.
-3. `jmeter-plugins-manager-2.0.jar` (jmeter-plugins.org) staviti u
-   `C:\apache-jmeter-5.6.3\lib\ext`.
-4. Pokrenuti JMeter GUI (`jmeter`), pa Options → Plugins Manager → Available Plugins →
-   **Parallel Controller & Sampler** → Apply Changes and Restart.
-5. Provera: u `lib\ext` postoji `jmeter-parallel-0.13.2.jar`.
-
-GUI služi samo za instalaciju plugin-a. Merenje uvek ide iz komandne linije
-(`jmeter -n`).
+Plugin-i nisu potrebni. Merenje uvek ide iz komandne linije (`jmeter -n`).
 
 ## 4. Priprema
 
 1. Baza: `docker compose up -d` (iz korena repozitorijuma).
 2. Jar se pravi sa označene verzije koda (iz `backend/`):
    ```
-   git checkout eksperiment-v1
+   git checkout eksperiment-v2
    .\mvnw clean package -DskipTests
    ```
    Backend **ne pokrećete ručno**. Skripta ga pokreće i gasi pre svakog bloka
@@ -86,9 +78,10 @@ GUI služi samo za instalaciju plugin-a. Merenje uvek ide iz komandne linije
    ```
    netsh int ipv4 set dynamicport tcp start=10000 num=55535
    ```
-   REST varijante otvaraju mnogo kratkih konekcija. Svaka zatvorena konekcija ostaje
-   120 s u stanju `TIME_WAIT` i drži lokalni port. Podrazumevani opseg (16.384 porta)
-   bi se pri dužem merenju mogao potrošiti.
+   Svaka zatvorena konekcija ostaje 120 s u stanju `TIME_WAIT` i drži lokalni port.
+   U pilotu (odeljak 7) je stari paralelni klijent tako potrošio ceo opseg. Klijent iz
+   v2 drži konekcije otvorenim, pa je proširenje sada osigurač, ali ga skripta i dalje
+   proverava.
 
    **Ovo podešavanje ostaje i posle restarta računara.** Posle celog merenja (sva tri
    ponavljanja) vratiti podrazumevano:
@@ -116,7 +109,8 @@ Sve komande se pokreću iz korena repozitorijuma, u PowerShell-u.
 - Broji SQL upite za svih 48 kombinacija (`count-sql.ps1`, upisuje u
   `results/sql-counts.csv`).
 - Na kraju ispisuje tabelu PASS/FAIL (i u `results/raw/smoke/smoke-check.txt`):
-  nema grešaka, svaki test ima završen tok, broj HTTP zahteva i SQL upita po toku je
+  nema grešaka (ako ih ima, navodi i koliko je timeout-a), svaki test ima završen tok,
+  broj HTTP zahteva i SQL upita po toku je
   kao u `jmeter/data/expected.csv`, IP1-C ima tačno 1 UPDATE, a `gql-naive` i
   `gql-batch` vraćaju isti broj bajtova.
 - Traje oko 30 minuta.
@@ -132,11 +126,18 @@ Sve komande se pokreću iz korena repozitorijuma, u PowerShell-u.
 .\performance-tests\scripts\run-experiment.ps1 -Mode full -Run 3
 ```
 
-- Jedno ponavljanje traje oko 6,5 h (204 testa).
+- Jedno ponavljanje traje oko 7 h (204 testa). Pilot je trajao 8 h, od čega je 56 min
+  bilo čekanje na `TIME_WAIT`, kog sa v2 klijentom nema.
 - Redosled je IP1 → IP2 → IP4 → IP3. Varijante se rotiraju po ponavljanju, a backend
   se restartuje pre svakog bloka varijante.
 - Pre svakog testa skripta čeka da broj konekcija u `TIME_WAIT` ka backend-u padne
   ispod 2.000 (najviše 150 s). U `run.log` upisuje početni broj i koliko je čekala.
+- Za svaki test `run.log` ima i:
+  - broj neuspešnih uzoraka i koliko je od toga timeout-a;
+  - broj uzoraka sa `Connect > 0`;
+  - za IP2–IP4, broj konekcija koje je klijent stvarno otvorio. To je najviše 6 po VU, a
+    posle toga po jedna na ~100 zahteva po traci, jer Tomcat podrazumevano zatvara
+    konekciju posle 100 zahteva.
 - Prekinuto merenje se nastavlja istom komandom: testovi čiji `.jtl` već postoji se
   preskaču. Nedovršeni test ostaje kao `.jtl.part` i ponavlja se.
 
@@ -161,7 +162,12 @@ Opcioni parametri:
 
 Čita sve `results/raw/run*/*.jtl` i pravi `results/summary.csv` (jedan red po
 IP × scenario × korak × varijanta × polja × VU × ponavljanje). Prvih 30 s svakog testa
-je zagrevanje i ne ulazi u rezultat.
+je zagrevanje i ne ulazi u rezultat. `raw/smoke` i `raw/pilot-v1` se ne čitaju.
+
+Kolona `timeouts` kaže koliko je od grešaka (`errors`) bilo isteklo vreme: odgovor nije
+stigao za 60 s (`java.net.SocketTimeoutException`) ili konekcija nije otvorena za 5 s.
+Za korak je to broj uzoraka, a za TOTAL i ekran broj tokova sa bar jednim takvim
+uzorkom.
 
 ## 6. Struktura
 
@@ -169,6 +175,7 @@ je zagrevanje i ne ulazi u rezultat.
 performance-tests/
   jmeter/
     build-plans.mjs       generator sva četiri .jmx (node build-plans.mjs)
+    BrowserHttp.groovy    HTTP klijent za IP2–IP4 (6 keep-alive traka po VU)
     ip1-single.jmx …      generisani test planovi (ne menjati ručno)
     user.properties       format .jtl (CSV, flow_id, podrezultati)
     queries/*.graphql     GraphQL upiti (IP3 doslovno iz frontenda)
@@ -185,6 +192,7 @@ performance-tests/
     summary.csv           u git-u
     sql-counts.csv        u git-u
     raw/                  nije u git-u: env.txt, run.log, tokens.csv, *.jtl, backend logovi
+    raw/pilot-v1/         pilot (run 1 na eksperiment-v1), ne ulazi u summary.csv
 ```
 
 Test planovi se ne menjaju u JMeter GUI-ju, nego u `build-plans.mjs`, pa se ponovo
@@ -199,9 +207,22 @@ Ime `.jtl` fajla nosi sve dimenzije testa:
 `<ip>__<scenario>__<varijanta>__<polja>__u<VU>__r<ponavljanje>.jtl` (`na` znači
 `n/a`).
 
-## 7. Napomene
+## 7. Napomene i pilot
 
 - Tokene za 50 korisnika (`korisnik1..50@example.com`) skripta pribavlja pre prvog
   testa, pa BCrypt prijava ne ulazi u merenje.
+- **HTTP klijent.** IP1 koristi JMeter HTTP sampler. U IP2–IP4 svi zahtevi, i REST i
+  GraphQL, idu kroz `jmeter/BrowserHttp.groovy`, koji se ponaša kao pregledač:
+  - svaki VU ima 6 traka, a traka je nit sa svojom keep-alive konekcijom (Apache
+    HttpClient 4.5.14, ista biblioteka kao JMeter sampler);
+  - zahtevi talasa idu u zajednički red, iz kog slobodna traka uzima sledeći;
+  - talasi idu redom;
+  - vremena (`elapsed`, `Latency`, `Connect`) i bajtovi se mere isto kao u JMeter
+    sampler-u.
+- **Pilot.** Prvo puno merenje (run 1 na `eksperiment-v1`) je sačuvano u
+  `results/raw/pilot-v1`, ali ne ulazi u rezultate. Paralelne REST zahteve je tada slao
+  bzm Parallel Controller, koji je za svaki zahtev otvarao novu TCP konekciju. To je bila
+  pristrasnost na štetu REST-a, a pod opterećenjem i 0,5–3 % grešaka zbog iscrpljenih
+  portova. Sva tri ponavljanja se rade na `eksperiment-v2`.
 - IP1-C menja status 200 zadataka iz projekata 101–111. Posle svakog testa ih vraća na
   `TODO`. Njihov `updated_at` ostaje promenjen, ali ga nijedan drugi test ne čita.

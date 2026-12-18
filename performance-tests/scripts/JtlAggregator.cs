@@ -9,6 +9,8 @@ public class Acc
 {
     public List<double> Values = new List<double>();
     public int Errors;
+    // Od grešaka: istek vremena (uzorak, odnosno tok ili ekran sa bar jednim takvim uzorkom)
+    public int Timeouts;
     public double Bytes;
     public double Connect;
     public long Http;
@@ -30,7 +32,7 @@ class Sample
 {
     public long Ts, Elapsed, Bytes, Connect;
     public string Label;
-    public bool Ok, Http;
+    public bool Ok, Http, Timeout;
 }
 
 class Flow
@@ -43,7 +45,7 @@ class Flow
 class Span
 {
     public long Start = long.MaxValue, End;
-    public bool Failed;
+    public bool Failed, TimedOut;
     public double Bytes, Connect;
     public long Http;
 }
@@ -62,7 +64,7 @@ public static class JtlAggregator
             var h = ReadRecord(reader);
             int iTs = h.IndexOf("timeStamp"), iEl = h.IndexOf("elapsed"), iLabel = h.IndexOf("label"),
                 iOk = h.IndexOf("success"), iBytes = h.IndexOf("bytes"), iUrl = h.IndexOf("URL"),
-                iConn = h.IndexOf("Connect"), iFlow = h.IndexOf("flow_id");
+                iConn = h.IndexOf("Connect"), iFlow = h.IndexOf("flow_id"), iCode = h.IndexOf("responseCode");
             List<string> f;
             while ((f = ReadRecord(reader)) != null)
             {
@@ -72,6 +74,7 @@ public static class JtlAggregator
                     Ts = long.Parse(f[iTs]), Elapsed = long.Parse(f[iEl]), Label = f[iLabel], Ok = f[iOk] == "true",
                     Bytes = long.Parse(f[iBytes]), Connect = long.Parse(f[iConn])
                 };
+                s.Timeout = !s.Ok && IsTimeout(f[iCode]);
                 // Roditeljski uzorak paralelnog bloka ima URL "null"; setup-* koraci nisu HTTP
                 s.Http = f[iUrl] != "null" && f[iUrl] != "" && !s.Label.StartsWith("setup-");
                 t0 = Math.Min(t0, s.Ts);
@@ -117,7 +120,7 @@ public static class JtlAggregator
             var flow = entry.Value;
             // Tok koji je počeo u zagrevanju se odbacuje
             if (flow.Start < windowStart) { res.Warmup++; continue; }
-            bool failed = false;
+            bool failed = false, timedOut = false;
             if (flow.Http < need)
             {
                 // Poslednji tok niti je prekinut krajem testa; svaki drugi nepotpun tok je greška
@@ -135,11 +138,13 @@ public static class JtlAggregator
             {
                 string screen = byScreen ? s.Label.Split('/')[0] : "";
                 if (!s.Ok) failed = true;
+                if (s.Timeout) timedOut = true;
                 if (s.Label.StartsWith("setup-")) continue;
 
                 var acc = Get(res.Labels, res.LabelOrder, s.Label);
                 acc.Values.Add(s.Elapsed);
                 if (!s.Ok) acc.Errors++;
+                if (s.Timeout) acc.Timeouts++;
                 if (!s.Http) { res.ParentLabels.Add(s.Label); continue; }
                 acc.Bytes += s.Bytes; acc.Connect += s.Connect; acc.Http++;
                 res.Total.Bytes += s.Bytes; res.Total.Connect += s.Connect; res.Total.Http++;
@@ -152,7 +157,7 @@ public static class JtlAggregator
             }
             // Ekran je neuspešan ako je neuspešan bilo koji njegov uzorak (i roditeljski)
             foreach (var s in flow.Samples)
-                if (!s.Ok && byScreen) { Span sp; if (spans.TryGetValue(s.Label.Split('/')[0], out sp)) sp.Failed = true; }
+                if (!s.Ok && byScreen) { Span sp; if (spans.TryGetValue(s.Label.Split('/')[0], out sp)) { sp.Failed = true; if (s.Timeout) sp.TimedOut = true; } }
 
             // Trajanje toka: kraj poslednjeg - početak prvog HTTP uzorka; u IP3 zbir trajanja ekrana
             double flowMs = 0;
@@ -164,12 +169,20 @@ public static class JtlAggregator
                 var acc = Get(res.Screens, res.ScreenOrder, screen);
                 acc.Values.Add(span.End - span.Start);
                 if (span.Failed) acc.Errors++;
+                if (span.TimedOut) acc.Timeouts++;
                 acc.Bytes += span.Bytes; acc.Connect += span.Connect; acc.Http += span.Http;
             }
             res.Total.Values.Add(flowMs);
             if (failed) res.Total.Errors++;
+            if (timedOut) res.Total.Timeouts++;
         }
         return res;
+    }
+
+    // Isti obrazac kao $TimeoutPattern u common.ps1
+    static bool IsTimeout(string code)
+    {
+        return code.Contains("SocketTimeoutException") || code.Contains("ConnectTimeoutException");
     }
 
     static Acc Get(Dictionary<string, Acc> map, List<string> order, string key)
