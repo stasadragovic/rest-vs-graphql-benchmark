@@ -282,7 +282,8 @@ foreach ($ipName in $Matrix.Keys) {
                         else { $testProps.duration = $cfg.duration; $testProps.rampup = 10; $testProps.think = $cfg.think }
 
                         $sw = [System.Diagnostics.Stopwatch]::StartNew()
-                        $code = Invoke-JMeter -Jmx $cfg.jmx -Jtl $part -Log (Join-Path $RunDir "$name.log") -Props $testProps
+                        $jmLog = Join-Path $RunDir "$name.log"
+                        $code = Invoke-JMeter -Jmx $cfg.jmx -Jtl $part -Log $jmLog -Props $testProps
                         if ($isWrite) { Reset-WriteTasks }
                         $counts = if (Test-Path $part) { Get-JtlCounts $part } else { $null }
                         if ($code -ne 0 -or $null -eq $counts -or $counts.Http -eq 0) {
@@ -291,7 +292,13 @@ foreach ($ipName in $Matrix.Keys) {
                         } else {
                             Move-Item $part $jtl
                             $level = if ($counts.Failed -gt 0) { 'WARN' } else { 'INFO' }
-                            Write-Log ("{0} : {1} s, HTTP uzoraka {2}, neuspešnih {3}; {4}" -f $name, [int]$sw.Elapsed.TotalSeconds, $counts.Http, $counts.Failed, $twMsg) $level
+                            # Nove konekcije: uzorci sa Connect > 0, a za IP2–IP4 i stvaran broj iz BrowserHttp
+                            # (otvaranje kraće od 1 ms ima Connect 0, pa je drugi broj tačniji)
+                            $opened = Get-OpenedConnections $jmLog
+                            $connMsg = "novih konekcija (Connect > 0) $($counts.NewConn)"
+                            if ($opened) { $connMsg += ", otvoreno $($opened.Total) (najviše $($opened.MaxPerVu) po VU)" }
+                            Write-Log ("{0} : {1} s, HTTP uzoraka {2}, neuspešnih {3} (timeout {4}); {5}; {6}" -f
+                                $name, [int]$sw.Elapsed.TotalSeconds, $counts.Http, $counts.Failed, $counts.Timeouts, $connMsg, $twMsg) $level
                             if ($Html) {
                                 $htmlDir = Join-Path $RunDir "html\$name"
                                 & jmeter -g $jtl -o $htmlDir -q (Join-Path $JmeterDir 'user.properties') | Out-Null
@@ -333,7 +340,7 @@ function Add-Check([string]$Name, [bool]$Ok, [string]$Detail) { $checks.Add([psc
 
 $errorRows = @($summary | Where-Object { [int]$_.errors -gt 0 })
 Add-Check '1. nijedan uzorak nema grešku' ($errorRows.Count -eq 0 -and $failedTests.Count -eq 0) `
-    ((@($errorRows | ForEach-Object { "$($_.ip) $($_.scenario) $($_.variant) $($_.step): $($_.errors)" }) + $failedTests) -join '; ')
+    ((@($errorRows | ForEach-Object { "$($_.ip) $($_.scenario) $($_.variant) $($_.step): $($_.errors) (timeout $($_.timeouts))" }) + $failedTests) -join '; ')
 
 foreach ($e in $expected) {
     if ($Ip -notcontains $e.ip -or ($Scenario -and $Scenario -notcontains $e.scenario)) { continue }

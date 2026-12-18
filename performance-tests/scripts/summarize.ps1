@@ -20,7 +20,7 @@ if (-not $Out) { $Out = Join-Path $ResultsDir 'summary.csv' }
 if (-not $SqlCounts) { $SqlCounts = Join-Path $ResultsDir 'sql-counts.csv' }
 if (-not $Expected) { $Expected = Join-Path $JmeterDir 'data\expected.csv' }
 
-$Columns = 'ip', 'scenario', 'step', 'variant', 'query_fields', 'users', 'run', 'samples', 'errors', 'error_pct',
+$Columns = 'ip', 'scenario', 'step', 'variant', 'query_fields', 'users', 'run', 'samples', 'errors', 'timeouts', 'error_pct',
 'mean_ms', 'median_ms', 'p90_ms', 'p95_ms', 'p99_ms', 'min_ms', 'max_ms', 'throughput_rps',
 'mean_bytes', 'mean_connect_ms', 'http_requests_per_flow', 'sql_queries'
 
@@ -35,7 +35,7 @@ function Get-Percentile([double[]]$Sorted, [double]$P) {
     return $Sorted[[math]::Max(0, [int]$idx)]
 }
 
-# Jedan red summary.csv iz akumulatora (trajanja u ms, greške, bajtovi, Connect, broj HTTP uzoraka)
+# Jedan red summary.csv iz akumulatora (trajanja u ms, greške i od njih timeout-i, bajtovi, Connect, broj HTTP uzoraka)
 function New-SummaryRow($Dims, [string]$Step, $Acc, [double]$Bytes, [double]$Connect, [double]$Http,
     [int]$Flows, [double]$WindowSec, $Sql) {
     $sorted = $Acc.Values.ToArray(); [array]::Sort($sorted)
@@ -43,7 +43,7 @@ function New-SummaryRow($Dims, [string]$Step, $Acc, [double]$Bytes, [double]$Con
     $sum = 0.0; foreach ($v in $sorted) { $sum += $v }
     return [pscustomobject]@{
         ip = $Dims.ip; scenario = $Dims.scenario; step = $Step; variant = $Dims.variant; query_fields = $Dims.fields
-        users = $Dims.users; run = $Dims.run; samples = $n; errors = $Acc.Errors
+        users = $Dims.users; run = $Dims.run; samples = $n; errors = $Acc.Errors; timeouts = $Acc.Timeouts
         error_pct = Format-Number (100.0 * $Acc.Errors / $n) '0.##'
         mean_ms = Format-Number ($sum / $n) '0.##'
         median_ms = Format-Number (Get-Percentile $sorted 50)
@@ -101,8 +101,8 @@ foreach ($file in $files) {
             $rows.Add((New-SummaryRow $dims $label $a $bytes $conn $http $flows $r.WindowSec ''))
         }
     }
-    Write-Output ("{0}: tokova {1}, neuspešnih {2} (odbačeno: zagrevanje {3}, prekinuto krajem testa {4}; nepotpunih {5}; HTTP po toku {6})" -f
-        $file.Name, $flows, $t.Errors, $r.Warmup, $r.Cut, $r.Incomplete, $r.ExpectedHttp)
+    Write-Output ("{0}: tokova {1}, neuspešnih {2} (timeout {7}) (odbačeno: zagrevanje {3}, prekinuto krajem testa {4}; nepotpunih {5}; HTTP po toku {6})" -f
+        $file.Name, $flows, $t.Errors, $r.Warmup, $r.Cut, $r.Incomplete, $r.ExpectedHttp, $t.Timeouts)
 }
 
 # Redosled: TOTAL, ekrani (IP3), pa koraci po labeli
